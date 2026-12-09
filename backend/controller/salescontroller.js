@@ -1,5 +1,6 @@
 const query = require("../libs/dbQuery.js");
 const { withTransaction } = require("../libs/transaction");
+const { buildSaleRequestHash } = require("../libs/offlineRequestHash.js");
 const { getNextInvoiceNumber } = require("../libs/invoiceNumber");
 const {
   validateSaleStockAvailability,
@@ -538,7 +539,7 @@ const buildSaleEmail = (sale, customerName) => {
   };
 };
 
-module.exports.createSale = async (req, res) => {
+const createSaleRecord = async (req, res) => {
   try {
     const {
       customerId,
@@ -547,8 +548,27 @@ module.exports.createSale = async (req, res) => {
       status,
       receivedAmount,
       carage,
+      temporaryNumber,
+      deviceId,
+      realSaleAt,
+      warehouseId,
+      saleDate,
+      notes,
+      paymentDate,
+      paymentReference,
     } = req.body;
     const userId = req.user.accountId;
+    const isOfflineSync = Boolean(req.isOfflineSync);
+    const syncTime = new Date();
+    const requestedSaleTime = realSaleAt ? new Date(realSaleAt) : syncTime;
+    const validSaleTime = Number.isFinite(requestedSaleTime.getTime()) &&
+      requestedSaleTime <= new Date(syncTime.getTime() + 5 * 60 * 1000);
+    if (isOfflineSync && validSaleTime && requestedSaleTime < new Date(syncTime.getTime() - 72 * 60 * 60 * 1000)) {
+      return res.status(400).json({ success: false, code: "OFFLINE_LIMIT_EXPIRED", message: "This sale is outside the allowed 72-hour offline period." });
+    }
+    const saleTime = isOfflineSync && validSaleTime ? requestedSaleTime : syncTime;
+    let needsReview = isOfflineSync && !validSaleTime;
+    const reviewReasons = needsReview ? ["Device sale time was invalid; server time was used."] : [];
 
     if (!customerId) {
       return res.status(400).json({
@@ -661,6 +681,10 @@ module.exports.createSale = async (req, res) => {
         Number.isFinite(requestedPrice) && requestedPrice >= 0
           ? requestedPrice
           : defaultUnitPrice;
+      if (isOfflineSync && Number.isFinite(requestedPrice) && Math.abs(requestedPrice - defaultUnitPrice) > 0.005) {
+        needsReview = true;
+        reviewReasons.push(`Sale price differs from the current catalog price for product code ${productCodeRecord.id}.`);
+      }
       totalAmount += unitPrice * item.quantity;
       resolvedProducts.push({
         product: productRecord.id,
@@ -670,7 +694,7 @@ module.exports.createSale = async (req, res) => {
       });
     }
 
-    const resolvedSaleStatus = status || "pending";
+    const resolvedSaleStatus = isOfflineSync ? "pending" : (status || "pending");
     const resolvedCarage = Math.max(Number(carage) || 0, 0);
     const grandTotalAmount = totalAmount + resolvedCarage;
     const parsedReceivedAmount = Math.max(Number(receivedAmount) || 0, 0);
@@ -681,8 +705,29 @@ module.exports.createSale = async (req, res) => {
       });
     }
 
-    if (resolvedSaleStatus === "completed") {
-      await validateSaleStockAvailability(resolvedProducts, [], userId);
+    if (isOfflineSync || resolvedSaleStatus === "completed") {
+      try {
+        await validateSaleStockAvailability(resolvedProducts, [], userId);
+      } catch (stockError) {
+        if (!isOfflineSync || stockError.statusCode === 404) throw stockError;
+        // Business policy for offline sales that exceed stock at sync time:
+        // "accept_flag" (default) saves the sale for manager review;
+        // "reject_if_short" refuses it so a person can edit and resend.
+        const policyRows = await query(
+          "SELECT offlineStockPolicy FROM company_settings WHERE user_id = ? LIMIT 1",
+          [userId],
+        );
+        if (policyRows[0]?.offlineStockPolicy === "reject_if_short") {
+          return res.status(409).json({
+            success: false,
+            code: "INSUFFICIENT_STOCK",
+            retryable: false,
+            message: stockError.message || "Stock is short, so this offline sale was not accepted.",
+          });
+        }
+        needsReview = true;
+        reviewReasons.push(stockError.message || "Stock is short at sync time.");
+      }
     }
 
     const saleInvoiceNumber = await getNextInvoiceNumber("SI", userId);
@@ -707,10 +752,33 @@ module.exports.createSale = async (req, res) => {
       });
     }
 
+    // Optional, additive fields. The warehouse is only a default for
+    // fulfillment (it reserves nothing); a bad value is rejected, a missing
+    // one is simply stored as NULL.
+    let resolvedWarehouseId = null;
+    if (warehouseId !== undefined && warehouseId !== null && warehouseId !== "") {
+      const warehouseRows = await query(
+        "SELECT id FROM warehouses WHERE id = ? AND user_id = ? AND is_active = 1 LIMIT 1",
+        [warehouseId, userId],
+      );
+      if (!warehouseRows[0]) {
+        return res.status(400).json({ success: false, message: "Warehouse not found" });
+      }
+      resolvedWarehouseId = warehouseRows[0].id;
+    }
+    const parsedSaleDate = saleDate ? new Date(saleDate) : null;
+    const resolvedSaleDate =
+      parsedSaleDate && Number.isFinite(parsedSaleDate.getTime()) ? parsedSaleDate : null;
+    const resolvedNotes = String(notes || "").trim().slice(0, 2000) || null;
+    const parsedPaymentDate = paymentDate ? new Date(paymentDate) : null;
+    const resolvedPaymentDate =
+      parsedPaymentDate && Number.isFinite(parsedPaymentDate.getTime()) ? parsedPaymentDate : new Date();
+    const resolvedPaymentReference = String(paymentReference || "").trim().slice(0, 100) || null;
+
     let saleInsert;
     try {
       saleInsert = await query(
-        "INSERT INTO sales (user_id, invoiceNumber, customer, customerName, paymentMethod, status, paymentStatus, carage, totalAmount, stockOutRecorded) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sales (user_id, invoiceNumber, customer, customerName, paymentMethod, status, paymentStatus, carage, totalAmount, stockOutRecorded, source, temporaryNumber, deviceId, realSaleAt, syncedAt, needsReview, reviewReason, warehouse_id, saleDate, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           userId,
           saleInvoiceNumber,
@@ -722,6 +790,16 @@ module.exports.createSale = async (req, res) => {
           resolvedCarage,
           grandTotalAmount,
           false,
+          isOfflineSync ? "offline" : "online",
+          isOfflineSync ? (temporaryNumber || null) : null,
+          isOfflineSync ? (deviceId || null) : null,
+          isOfflineSync ? saleTime : null,
+          isOfflineSync ? syncTime : null,
+          needsReview,
+          needsReview ? reviewReasons.join(" ") : null,
+          resolvedWarehouseId,
+          resolvedSaleDate,
+          resolvedNotes,
         ],
       );
     } catch (err) {
@@ -732,6 +810,18 @@ module.exports.createSale = async (req, res) => {
       });
     }
     const saleId = saleInsert.insertId;
+    if (isOfflineSync) {
+      await query(
+        "INSERT INTO activity_logs (user_id, userId, action, entity, entityId, ipAddress) VALUES (?, ?, ?, ?, ?, ?)",
+        [userId, req.user.userId, "offline sale synced", "sale", saleId, req.ip || ""],
+      );
+      if (needsReview) {
+        await query(
+          "INSERT INTO notifications (user_id, name, type, `read`) VALUES (?, ?, ?, 0)",
+          [userId, `Offline sale ${temporaryNumber || saleInvoiceNumber} needs review. ${reviewReasons.join(" ")}`, "offline_sale_review"],
+        );
+      }
+    }
 
     const saleItemValues = resolvedProducts.map((item) => [
       saleId,
@@ -790,10 +880,11 @@ module.exports.createSale = async (req, res) => {
     let invoiceInsert;
     try {
       invoiceInsert = await query(
-        "INSERT INTO invoices (user_id, invoiceNumber, invoiceType, customerId, customer_name, customer_phone, customer_address, carage, taxRate, discount, currency, dueDate, paymentMethod, status, subTotal, taxAmount, totalAmount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO invoices (user_id, invoiceNumber, temporaryNumber, invoiceType, customerId, customer_name, customer_phone, customer_address, carage, taxRate, discount, currency, dueDate, paymentMethod, status, subTotal, taxAmount, totalAmount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           userId,
           saleInvoiceNumber,
+          isOfflineSync ? (temporaryNumber || null) : null,
           "sales",
           customerId,
           customerName,
@@ -871,7 +962,7 @@ module.exports.createSale = async (req, res) => {
     if (parsedReceivedAmount > 0) {
       try {
         await query(
-          "INSERT INTO payments (user_id, type, amount, method, invoice, invoiceType, partyType, customerId, customer_code, customer_name, vendor, paidAt, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO payments (user_id, type, amount, method, invoice, invoiceType, partyType, customerId, customer_code, customer_name, vendor, paidAt, notes, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           [
             userId,
             "received",
@@ -884,8 +975,9 @@ module.exports.createSale = async (req, res) => {
             customer.customerCode || "",
             customerName,
             null,
-            new Date(),
+            resolvedPaymentDate,
             "Received against sales order",
+            resolvedPaymentReference,
           ],
         );
         await query(
@@ -913,20 +1005,6 @@ module.exports.createSale = async (req, res) => {
     const populatedSale = await hydrateSales(salesRows, userId);
     const saleForMail = populatedSale[0];
 
-    if (saleForMail) {
-      try {
-        const mailContent = buildSaleEmail(saleForMail, customerName);
-        await sendMail({
-          to: "noobsquard123@gmail.com",
-          subject: mailContent.subject,
-          text: mailContent.text,
-          html: mailContent.html,
-        });
-      } catch (mailError) {
-        console.error("Sale email sending failed:", mailError);
-      }
-    }
-
     res.status(201).json({
       success: true,
       message: "Sale created successfully",
@@ -950,13 +1028,98 @@ module.exports.createSale = async (req, res) => {
   }
 };
 
+module.exports.createSale = async (req, res) => {
+  const requestId = String(req.get("Idempotency-Key") || "").trim();
+  if (requestId && !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) {
+    return res.status(400).json({ success: false, message: "Invalid idempotency key." });
+  }
+
+  const operationHash = requestId ? buildSaleRequestHash(req.method, req.body || {}) : null;
+  const originalStatus = res.status.bind(res);
+  const originalJson = res.json.bind(res);
+
+  try {
+    const outcome = await withTransaction(async (txQuery) => {
+      if (requestId) {
+        try {
+          await txQuery(
+            "INSERT INTO offline_idempotency_requests (account_id, request_id, operation_hash) VALUES (?, ?, ?)",
+            [req.user.accountId, requestId, operationHash],
+          );
+        } catch (error) {
+          if (error?.errno !== 1062) throw error;
+          const existing = await txQuery(
+            "SELECT operation_hash, response_status, response_body FROM offline_idempotency_requests WHERE account_id = ? AND request_id = ? LIMIT 1 FOR UPDATE",
+            [req.user.accountId, requestId],
+          );
+          const saved = existing[0];
+          if (!saved || saved.operation_hash !== operationHash) {
+            return { status: 409, body: { success: false, message: "This idempotency key belongs to a different sale." } };
+          }
+          if (saved.response_status == null || !saved.response_body) {
+            return { status: 409, body: { success: false, message: "This sale is already being synced. Retry shortly." } };
+          }
+          return {
+            status: saved.response_status,
+            body: typeof saved.response_body === "string" ? JSON.parse(saved.response_body) : saved.response_body,
+          };
+        }
+      }
+
+      const captured = { status: 200, body: null };
+      res.status = (status) => { captured.status = status; return res; };
+      res.json = (body) => { captured.body = body; return res; };
+      try {
+        await createSaleRecord(req, res);
+      } finally {
+        res.status = originalStatus;
+        res.json = originalJson;
+      }
+
+      if (captured.status >= 400) {
+        captured.body = {
+          ...(captured.body || {}),
+          code: captured.body?.code || "SALE_REJECTED",
+          retryable: captured.status === 429 || captured.status >= 500,
+        };
+        const error = new Error("Sale transaction rejected.");
+        error.offlineResponse = captured;
+        throw error;
+      }
+
+      if (requestId) {
+        await txQuery(
+          "UPDATE offline_idempotency_requests SET response_status = ?, response_body = ? WHERE account_id = ? AND request_id = ?",
+          [captured.status, JSON.stringify(captured.body), req.user.accountId, requestId],
+        );
+      }
+      return { ...captured, created: true };
+    });
+    if (outcome.created && outcome.body?.sale) {
+      try {
+        const mailContent = buildSaleEmail(outcome.body.sale, outcome.body.sale.customerName);
+        await sendMail({ to: "noobsquard123@gmail.com", subject: mailContent.subject, text: mailContent.text, html: mailContent.html });
+      } catch (mailError) {
+        console.error("Sale email sending failed:", mailError);
+      }
+    }
+    return originalStatus(outcome.status).json(outcome.body);
+  } catch (error) {
+    if (error.offlineResponse) {
+      return originalStatus(error.offlineResponse.status).json(error.offlineResponse.body);
+    }
+    console.error("Atomic sale transaction failed:", error);
+    return originalStatus(500).json({ success: false, message: "Error creating sale", error: error.message || error });
+  }
+};
+
 module.exports.getAllSales = async (req, res) => {
   try {
     const userId = req.user.accountId;
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "asc" ? "ASC" : "DESC";
@@ -1039,7 +1202,50 @@ module.exports.getSaleById = async (req, res) => {
         error: errorEntry.error,
       });
     }
-    res.status(200).json({ success: true, sale: hydrated[0] });
+    const detail = hydrated[0];
+    let warehouse = null;
+    if (detail.warehouse_id) {
+      const whRows = await query(
+        "SELECT id, name, code FROM warehouses WHERE id = ? AND user_id = ? LIMIT 1",
+        [detail.warehouse_id, userId],
+      );
+      warehouse = whRows[0] || null;
+    }
+    const payments = detail.invoice
+      ? await query(
+          "SELECT id, type, amount, method, paidAt, reference, notes FROM payments WHERE user_id = ? AND invoice = ? AND invoiceType = 'sales' ORDER BY paidAt ASC, id ASC",
+          [userId, detail.invoice],
+        )
+      : [];
+    const fulfillments = await query(
+      `SELECT f.id, f.fulfillment_no, f.status, f.warehouse_id, w.name AS warehouse_name, f.dispatched_at
+       FROM fulfillments f LEFT JOIN warehouses w ON w.id = f.warehouse_id
+       WHERE f.user_id = ? AND f.sale_id = ? ORDER BY f.id DESC`,
+      [userId, detail.id],
+    );
+    let invoiceRef = null;
+    if (detail.invoice) {
+      const invRows = await query(
+        "SELECT id, invoiceNumber FROM invoices WHERE id = ? AND user_id = ? LIMIT 1",
+        [detail.invoice, userId],
+      );
+      invoiceRef = invRows[0] || null;
+    }
+    const paidAmount = payments
+      .filter((p) => p.type !== "debit")
+      .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    res.status(200).json({
+      success: true,
+      sale: {
+        ...detail,
+        warehouse,
+        invoiceRef,
+        payments,
+        fulfillments,
+        paidAmount,
+        dueAmount: Math.max(Number(detail.totalAmount || 0) - paidAmount, 0),
+      },
+    });
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -1228,6 +1434,39 @@ module.exports.updateSale = async (req, res) => {
           userId,
         ],
       );
+
+      // Optional descriptive fields; only touched when the caller sends them.
+      if (updatedData.notes !== undefined) {
+        await executor("UPDATE sales SET notes = ? WHERE id = ? AND user_id = ?", [
+          String(updatedData.notes || "").trim().slice(0, 2000) || null,
+          id,
+          userId,
+        ]);
+      }
+      if (updatedData.saleDate !== undefined) {
+        const nextDate = updatedData.saleDate ? new Date(updatedData.saleDate) : null;
+        await executor("UPDATE sales SET saleDate = ? WHERE id = ? AND user_id = ?", [
+          nextDate && Number.isFinite(nextDate.getTime()) ? nextDate : null,
+          id,
+          userId,
+        ]);
+      }
+      if (updatedData.warehouseId !== undefined) {
+        let nextWarehouseId = null;
+        if (updatedData.warehouseId) {
+          const whRows = await executor(
+            "SELECT id FROM warehouses WHERE id = ? AND user_id = ? AND is_active = 1 LIMIT 1",
+            [updatedData.warehouseId, userId],
+          );
+          if (!whRows[0]) throw new Error("Warehouse not found");
+          nextWarehouseId = whRows[0].id;
+        }
+        await executor("UPDATE sales SET warehouse_id = ? WHERE id = ? AND user_id = ?", [
+          nextWarehouseId,
+          id,
+          userId,
+        ]);
+      }
 
       await executor(
         "DELETE FROM sale_items WHERE sale_id = ? AND user_id = ?",

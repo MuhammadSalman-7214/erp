@@ -428,6 +428,11 @@ function InvoiceDetailPage() {
         pdf.text(splitLongText(pdf, notes, contentWidth), marginX, y + 4);
       }
 
+      pdf.setTextColor(71, 85, 105);
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(6.5);
+      pdf.text("Powered by DevSouq", marginX, pageHeight - 5, { align: "left" });
+
       pdf.save(fileName);
     } catch (error) {
       console.error(error);

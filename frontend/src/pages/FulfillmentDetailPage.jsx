@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { FiCheck, FiChevronLeft, FiCamera, FiAlertTriangle, FiX } from "react-icons/fi";
+import { AlertTriangle, ArrowLeft, Camera, Check, Truck, X } from "lucide-react";
+import ConfirmModal from "../Components/ConfirmModal";
 import Button from "../UI/Button";
 import BarcodeScannerModal from "../Components/BarcodeScannerModal";
 import {
@@ -12,6 +13,14 @@ import {
   cancelFulfillment,
   clearActiveFulfillment,
 } from "../features/fulfillmentSlice";
+
+const STATUS_PILLS = {
+  RESERVED: { label: "Reserved", cls: "souq-pill-blue" },
+  PICKING: { label: "Picking", cls: "souq-pill-amber" },
+  PICKED: { label: "Picked", cls: "souq-pill-purple" },
+  DISPATCHED: { label: "Dispatched", cls: "souq-pill-green" },
+  CANCELLED: { label: "Cancelled", cls: "souq-pill-gray" },
+};
 
 const FulfillmentDetailPage = () => {
   const { id } = useParams();
@@ -31,6 +40,7 @@ const FulfillmentDetailPage = () => {
   // confirm, which re-verifies it — the button gate below is only the UX half.
   const [scannedCodes, setScannedCodes] = useState({});
   const [isCancelling, setIsCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
   useEffect(() => {
     dispatch(fetchFulfillmentById(id));
@@ -83,6 +93,9 @@ const FulfillmentDetailPage = () => {
     const result = await dispatch(dispatchFulfillment(id));
     if (dispatchFulfillment.fulfilled.match(result)) {
       toast.success("Dispatched — sale marked completed");
+      if (activeFulfillment?.sale_id) {
+        navigate(`/sales?bill=${activeFulfillment.sale_id}`);
+      }
     } else {
       toast.error(result.payload || "Could not dispatch");
     }
@@ -102,159 +115,140 @@ const FulfillmentDetailPage = () => {
 
   if (isLoadingFulfillment || !activeFulfillment) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-500">
+      <div className="flex min-h-[92vh] items-center justify-center bg-souq-page text-souq-muted">
         Loading fulfillment…
       </div>
     );
   }
 
+  const headerPill = STATUS_PILLS[activeFulfillment.status] || { label: activeFulfillment.status, cls: "souq-pill-gray" };
+
   return (
-    <div className="min-h-screen bg-slate-50 pb-28">
-      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-4 shadow-sm">
-        <button onClick={() => navigate("/warehouse/fulfillment")} className="text-slate-500">
-          <FiChevronLeft size={22} />
+    <div className="mx-auto flex min-h-[92vh] max-w-[980px] flex-col gap-[15px] bg-souq-page p-4 sm:p-5">
+      <header className="souq-card flex items-center gap-3.5 !px-4 !py-3">
+        <button
+          type="button"
+          onClick={() => navigate("/warehouse/fulfillment")}
+          aria-label="Back to fulfillment"
+          className="flex h-11 w-11 items-center justify-center rounded-xl border border-souq-line bg-white text-souq-ink-soft hover:border-souq-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+        >
+          <ArrowLeft size={20} aria-hidden="true" />
         </button>
-        <div>
-          <h1 className="text-base font-semibold text-slate-900">
-            {activeFulfillment.fulfillment_no}
-          </h1>
-          <p className="text-xs text-slate-500">
-            {activeFulfillment.status} · Sale #{activeFulfillment.sale_id}
-          </p>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.02em] text-souq-ink">{activeFulfillment.fulfillment_no}</h1>
+          <p className="text-[13px] text-souq-muted">Sale #{activeFulfillment.sale_id}</p>
         </div>
+        <span className={`souq-pill ${headerPill.cls}`}>{headerPill.label}</span>
       </header>
 
-      <div className="mx-auto max-w-2xl space-y-4 px-4 py-4">
-        {reservedLines.length > 0 && (
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-slate-800">To pick</h2>
-            <ul className="space-y-3">
-              {reservedLines.map((line) => {
-                const isConfirmedByScan = Boolean(scannedCodes[line.id]);
-                return (
-                  <li
-                    key={line.id}
-                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-medium text-slate-900">{line.productName}</p>
-                        <p className="text-xs text-slate-500">
-                          {line.productCodeValue} · qty {line.quantity}
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-700">
-                        RESERVED
-                      </span>
-                    </div>
-
-                    {!isConfirmedByScan && !scanMismatch && (
-                      <p className="mt-2 text-xs text-slate-500">
-                        Scan or type the barcode to enable Confirm Pick.
-                      </p>
-                    )}
-
-                    {scanMismatch && scanningLineId === null && (
-                      <p className="mt-2 flex items-center gap-1 text-xs text-orange-600">
-                        <FiAlertTriangle /> {scanMismatch}
-                      </p>
-                    )}
-
-                    <div className="mt-3 flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setScanMismatch("");
-                          setScanningLineId(line.id);
-                        }}
-                        className="flex-1"
-                      >
-                        <FiCamera /> {isConfirmedByScan ? "Scanned ✓" : "Scan to verify"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => handleConfirmPick(line.id)}
-                        loading={isSubmittingLine}
-                        disabled={!isConfirmedByScan}
-                      >
-                        <FiCheck /> Confirm Pick
-                      </Button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        {pickedLines.length > 0 && (
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-slate-800">Picked, awaiting dispatch</h2>
-            <ul className="space-y-2">
-              {pickedLines.map((line) => (
-                <li
-                  key={line.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-slate-900">{line.productName}</p>
-                    <p className="text-xs text-slate-500">qty {line.quantity}</p>
+      {reservedLines.length > 0 && (
+        <section className="souq-card" aria-label="Items to pick">
+          <div className="-mx-[22px] -mt-0.5 mb-[6px] border-b border-souq-divider px-[22px] pb-3.5">
+            <h2 className="text-base font-semibold leading-[22px]">To pick</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">Scan each item&apos;s barcode, then confirm the pick</p>
+          </div>
+          <ul>
+            {reservedLines.map((line) => {
+              const isConfirmedByScan = Boolean(scannedCodes[line.id]);
+              return (
+                <li key={line.id} className="border-b border-souq-divider py-4 last:border-b-0">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="souq-code">{line.productCodeValue}</span>
+                      <span className="mt-1 block text-[14px] font-semibold text-souq-ink">{line.productName}</span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="text-[12.5px] text-souq-muted">Qty <b className="font-semibold text-souq-ink">{line.quantity}</b></span>
+                      <span className="souq-pill souq-pill-blue">Reserved</span>
+                    </span>
                   </div>
-                  <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-medium text-violet-700">
-                    PICKED
+
+                  {isConfirmedByScan ? (
+                    <p className="mt-2 text-[12.5px] font-semibold text-[#167A47]">Barcode verified — ready to confirm</p>
+                  ) : !scanMismatch ? (
+                    <p className="mt-2 text-[12.5px] text-souq-muted">Scan or type the barcode to enable Confirm pick.</p>
+                  ) : null}
+                  {scanMismatch && scanningLineId === null && (
+                    <p className="mt-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-[#B45309]" role="alert">
+                      <AlertTriangle size={14} aria-hidden="true" /> {scanMismatch}
+                    </p>
+                  )}
+
+                  <div className="mt-3 flex gap-2">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setScanMismatch("");
+                        setScanningLineId(line.id);
+                      }}
+                      className="flex-1"
+                    >
+                      <Camera size={16} aria-hidden="true" /> {isConfirmedByScan ? "Scanned" : "Scan to verify"}
+                    </Button>
+                    <Button className="flex-1" onClick={() => handleConfirmPick(line.id)} loading={isSubmittingLine} disabled={!isConfirmedByScan}>
+                      <Check size={16} aria-hidden="true" /> Confirm pick
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {[
+        { lines: pickedLines, title: "Picked, awaiting dispatch", pill: "souq-pill-purple", label: "Picked" },
+        { lines: dispatchedLines, title: "Dispatched", pill: "souq-pill-green", label: "Dispatched" },
+      ].map(({ lines, title, pill, label }) =>
+        lines.length > 0 ? (
+          <section key={title} className="souq-card" aria-label={title}>
+            <div className="-mx-[22px] -mt-0.5 mb-[6px] border-b border-souq-divider px-[22px] pb-3.5">
+              <h2 className="text-base font-semibold leading-[22px]">{title}</h2>
+              <p className="mt-[3px] text-[12.5px] text-souq-muted">{lines.length} items</p>
+            </div>
+            <ul>
+              {lines.map((line) => (
+                <li key={line.id} className="flex items-center justify-between gap-3 border-b border-souq-divider py-3 last:border-b-0">
+                  <span className="min-w-0">
+                    <span className="block text-[14px] font-semibold text-souq-ink">{line.productName}</span>
+                    <span className="block text-[12.5px] text-souq-muted">Qty {line.quantity}</span>
                   </span>
+                  <span className={`souq-pill ${pill}`}>{label}</span>
                 </li>
               ))}
             </ul>
           </section>
-        )}
-
-        {dispatchedLines.length > 0 && (
-          <section>
-            <h2 className="mb-2 text-sm font-semibold text-slate-800">Dispatched</h2>
-            <ul className="space-y-2">
-              {dispatchedLines.map((line) => (
-                <li
-                  key={line.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-slate-900">{line.productName}</p>
-                    <p className="text-xs text-slate-500">qty {line.quantity}</p>
-                  </div>
-                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-medium text-emerald-700">
-                    DISPATCHED
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </div>
+        ) : null,
+      )}
 
       {!isTerminal && (
-        <div className="fixed inset-x-0 bottom-0 flex gap-2 border-t border-slate-200 bg-white p-4">
-          <Button
-            variant="outline"
-            className="flex-1"
-            onClick={handleCancel}
-            loading={isCancelling}
+        <div className="souq-card flex flex-wrap items-center justify-end gap-3 !px-[22px] !py-3.5">
+          <button
+            type="button"
+            onClick={() => setConfirmCancel(true)}
+            className="flex min-h-[48px] items-center gap-2 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control"
           >
-            <FiX /> Cancel
-          </Button>
-          <Button
-            className="flex-[2]"
-            size="lg"
-            onClick={handleDispatch}
-            loading={isDispatching}
-            disabled={!allPicked}
-          >
-            Dispatch
+            <X size={16} aria-hidden="true" /> Cancel fulfillment
+          </button>
+          <Button size="lg" onClick={handleDispatch} loading={isDispatching} disabled={!allPicked}>
+            <Truck size={18} aria-hidden="true" /> Dispatch
           </Button>
         </div>
       )}
+
+      <ConfirmModal
+        open={confirmCancel}
+        title="Cancel this fulfillment?"
+        description="Reserved stock is released and the sale goes back to waiting for fulfillment."
+        confirmText="Cancel fulfillment"
+        cancelText="Keep it"
+        loading={isCancelling}
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={async () => {
+          await handleCancel();
+          setConfirmCancel(false);
+        }}
+      />
 
       <BarcodeScannerModal
         open={scanningLineId !== null}

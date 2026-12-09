@@ -1,4 +1,5 @@
 const pool = require("../db");
+const query = require("./dbQuery.js");
 
 /**
  * Runs `work` inside a single MySQL transaction pinned to one dedicated
@@ -8,6 +9,9 @@ const pool = require("../db");
  * the pool.
  */
 const withTransaction = async (work) => {
+  const activeExecutor = query.getTransactionContext();
+  if (activeExecutor) return work(activeExecutor);
+
   const promisePool = pool.promise();
   const connection = await promisePool.getConnection();
 
@@ -19,7 +23,7 @@ const withTransaction = async (work) => {
       return result;
     };
 
-    const result = await work(txQuery);
+    const result = await query.withTransactionContext(txQuery, () => work(txQuery));
     await connection.commit();
     return result;
   } catch (error) {

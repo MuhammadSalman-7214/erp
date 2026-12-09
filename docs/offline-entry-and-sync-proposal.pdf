@@ -1,0 +1,1580 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 4643
+>>
+stream
+0.200025 w
+0 G
+BT
+/F2 24 Tf
+27.5999999999999979 TL
+0.11 0.184 0.302 rg
+54. 785.8899999999999864 Td
+(Offline Entry and Sync Feature) Tj
+ET
+0.17 0.41 0.65 RG
+2. w
+54. 757.8899999999999864 m
+116. 757.8899999999999864 l
+S
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 735.8899999999999864 Td
+(Feature proposal) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 710.0899999999999181 m
+541.2799999999999727 710.0899999999999181 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 702.0899999999999181 Td
+(Project: Inventory Management System) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 681.17999999999995 Td
+(Purpose: Let staff capture selected business records when the application cannot reach its backend, then) Tj
+T* (sync those records when service returns.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 645.3600000000000136 Td
+(Status: Proposed) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 617.4500000000000455 Td
+(1. Summary) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 591.6499999999999773 m
+541.2799999999999727 591.6499999999999773 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 583.6499999999999773 Td
+(The feature allows a user to submit supported entries while offline or while the API is unavailable. The) Tj
+T* (browser stores each entry locally in IndexedDB and labels it Pending sync. When the backend becomes) Tj
+T* (reachable, the app sends the entry to the Express API. The server validates and saves it in MySQL, and) Tj
+T* (the app marks it Synced. If it cannot be applied, the app retains it and shows the user what needs) Tj
+T* (attention.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 501.0999999999999659 Td
+(The app must not claim a pending entry has been saved to the server. The interface should clearly) Tj
+T* (distinguish Saved on this device from Synced to server.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 458.2799999999999727 Td
+(2. Current project context) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 432.4799999999999613 m
+541.2799999999999727 432.4799999999999613 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 424.4799999999999613 Td
+(The project has a React frontend and an Express/Node backend that uses MySQL. The frontend sends) Tj
+T* (API requests through Axios. The current code uses browser storage for some preferences and) Tj
+T* (session-related state, but does not implement an offline write queue. Supported business forms currently) Tj
+T* (depend on the API being reachable.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 356.839999999999975 Td
+(If both the frontend and backend run on the same laptop, loss of internet alone may not interrupt local) Tj
+T* (API and MySQL connections. Offline capture is most useful when the backend is remote or when the API) Tj
+T* (itself is unavailable.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 299.1100000000000136 Td
+(3. Goals and boundaries) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 273.3100000000000591 m
+541.2799999999999727 273.3100000000000591 l
+S
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 263.3100000000000591 Td
+(Goals) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 240.0600000000000591 Td
+(- Capture selected entries when the API cannot be reached.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 221.8600000000000136 Td
+(- Keep pending entries across page reloads and browser restarts.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 203.6599999999999682 Td
+(- Clearly show pending, syncing, synced, and needs-attention states.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 185.4599999999999227 Td
+(- Retry temporary failures without creating duplicates.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 167.2599999999998772 Td
+(- Preserve normal server-side validation, permissions, and business rules.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 145.0599999999998317 Td
+(Initial boundaries) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 121.8099999999998317 Td
+(- Start with one low-risk form, such as an inventory adjustment or customer note, after confirming the) Tj
+T* (business workflow.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 89.4099999999998545 Td
+(- Do not queue every API action by default.) Tj
+ET
+0.88 0.9 0.93 RG
+0.5 w
+54. 34. m
+541.2799999999999727 34. l
+S
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+54. 21. Td
+(Offline Entry and Sync | Feature Proposal) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+536.8799999999999955 21. Td
+(1) Tj
+ET
+endstream
+endobj
+5 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 6 0 R
+>>
+endobj
+6 0 obj
+<<
+/Length 7057
+>>
+stream
+0.7 w
+0.86 0.89 0.93 RG
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 789.8899999999999864 Td
+(- Treat payments, subscription actions, and other financially sensitive operations as a separate design) Tj
+T* (decision.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 757.4900000000000091 Td
+(- Offline capture does not guarantee that the server will accept an entry later; the app must communicate) Tj
+T* (that distinction.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 718.0899999999999181 Td
+(4. User experience) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 692.2899999999999636 m
+541.2799999999999727 692.2899999999999636 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 684.2899999999999636 Td
+(1. The user fills out a supported form and presses Save.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 663.3799999999999955 Td
+(2. If the API accepts the request, the app shows Synced or the normal success state.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 642.4700000000000273 Td
+(3. If the API is unreachable, the app stores the entry in IndexedDB and shows Saved on this device |) Tj
+T* (Pending sync.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 606.6499999999999773 Td
+(4. A persistent indicator shows the number of entries waiting to sync.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 585.7400000000000091 Td
+(5. When the app can reach the API again, it attempts to sync pending entries.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 564.8299999999999272 Td
+(6. Successful entries move to Synced. Validation, permission, or conflict failures move to Needs) Tj
+T* (attention, with a clear explanation and a way to edit or retry where appropriate.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 525.0099999999999909 Td
+(Status definitions) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+0.86 0.89 0.93 RG
+0.7 w
+0.11 0.18 0.3 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.11 0.18 0.3 rg
+54. 501.7599999999999341 120.6801353772645484 -22.3500000000000014 re
+B
+BT
+/F2 9 Tf
+10.3499999999999996 TL
+1. g
+60. 488.1099999999999568 Td
+(Status) Tj
+ET
+0.11 0.18 0.3 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.11 0.18 0.3 rg
+174.6801353772645484 501.7599999999999341 366.5998646227353674 -22.3500000000000014 re
+B
+BT
+/F2 9 Tf
+10.3499999999999996 TL
+1. g
+180.6801353772645484 488.1099999999999568 Td
+(Meaning) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+0.97 0.98 0.99 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.97 0.98 0.99 rg
+54. 479.4099999999999113 120.6801353772645484 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+60. 465.7599999999999341 Td
+(Pending) Tj
+ET
+0.97 0.98 0.99 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.97 0.98 0.99 rg
+174.6801353772645484 479.4099999999999113 366.5998646227353674 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+180.6801353772645484 465.7599999999999341 Td
+(Stored on the device and waiting to be sent) Tj
+ET
+1. g
+0.86 0.89 0.93 RG
+0.5 w
+1. g
+54. 457.0599999999998886 120.6801353772645484 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+60. 443.4099999999999113 Td
+(Syncing) Tj
+ET
+1. g
+0.86 0.89 0.93 RG
+0.5 w
+1. g
+174.6801353772645484 457.0599999999998886 366.5998646227353674 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+180.6801353772645484 443.4099999999999113 Td
+(Currently being submitted to the backend) Tj
+ET
+0.97 0.98 0.99 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.97 0.98 0.99 rg
+54. 434.7099999999998658 120.6801353772645484 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+60. 421.0599999999998886 Td
+(Synced) Tj
+ET
+0.97 0.98 0.99 rg
+0.86 0.89 0.93 RG
+0.5 w
+0.97 0.98 0.99 rg
+174.6801353772645484 434.7099999999998658 366.5998646227353674 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+180.6801353772645484 421.0599999999998886 Td
+(Confirmed as saved by the backend) Tj
+ET
+1. g
+0.86 0.89 0.93 RG
+0.5 w
+1. g
+54. 412.3599999999998431 120.6801353772645484 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+60. 398.7099999999998658 Td
+(Needs attention) Tj
+ET
+1. g
+0.86 0.89 0.93 RG
+0.5 w
+1. g
+174.6801353772645484 412.3599999999998431 366.5998646227353674 -22.3500000000000014 re
+B
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.188 0.22 0.267 rg
+180.6801353772645484 398.7099999999998658 Td
+(The backend rejected the entry or requires user action) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+0.78 G
+0. w
+0.86 0.89 0.93 RG
+0.7 w
+0.86 0.89 0.93 RG
+0.7 w
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 371.0099999999998204 Td
+(5. Proposed technical design) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 345.209999999999809 m
+541.2799999999999727 345.209999999999809 l
+S
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 335.209999999999809 Td
+(Frontend: React) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 311.959999999999809 Td
+(- Add a small IndexedDB-backed outbox for supported write operations. Use a focused library such as `idb`) Tj
+T* (or Dexie rather than storing business records in `localStorage`.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 279.5599999999998317 Td
+(- Update the selected form submission flow to attempt the API request and, when appropriate, save an) Tj
+T* (offline copy if the request fails due to connectivity.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 247.1599999999998545 Td
+(- Add a pending-sync indicator and a screen or panel where users can review queued entries and errors.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 228.959999999999809 Td
+(- Start sync attempts on app launch, when connectivity appears to return, and after a retryable sync failure.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 210.7599999999997635 Td
+(- Do not depend only on `navigator.onLine`; it indicates network status but does not prove that this API is) Tj
+T* (reachable.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 174.3599999999997863 Td
+(Backend: Express and MySQL) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 151.1099999999997863 Td
+(- Continue to validate queued records through the same business rules as regular online submissions.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 132.9099999999997408 Td
+(- Accept a unique client-generated idempotency key with each queued write.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 114.7099999999996953 Td
+(- Store or otherwise recognize processed keys so repeated retries return the prior result instead of creating) Tj
+T* (duplicate records.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 82.3099999999997181 Td
+(- Return a clear result for success, validation failure, permission failure, or conflict.) Tj
+ET
+0.88 0.9 0.93 RG
+0.5 w
+54. 34. m
+541.2799999999999727 34. l
+S
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+54. 21. Td
+(Offline Entry and Sync | Feature Proposal) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+536.8799999999999955 21. Td
+(2) Tj
+ET
+endstream
+endobj
+7 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 8 0 R
+>>
+endobj
+8 0 obj
+<<
+/Length 7437
+>>
+stream
+0.7 w
+0.86 0.89 0.93 RG
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 787.8899999999999864 Td
+(Sync flow) Tj
+ET
+0.96 0.97 0.98 rg
+0.87 0.9 0.93 RG
+58. 769.6399999999999864 m
+537.2799999999999727 769.6399999999999864 l
+539.4891389993231314 769.6399999999999864 541.2799999999999727 767.8491389993231451 541.2799999999999727 765.6399999999999864 c
+541.2799999999999727 612.6399999999999864 l
+541.2799999999999727 610.4308610006768276 539.070861000676814 608.6399999999999864 537.2799999999999727 608.6399999999999864 c
+58. 608.6399999999999864 l
+55.7908610006768271 608.6399999999999864 54. 610.8491389993231451 54. 612.6399999999999864 c
+54. 765.6399999999999864 l
+54. 767.8491389993231451 56.2091389993231729 769.6399999999999864 58. 769.6399999999999864 c
+h
+B
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 756.6399999999999864 Td
+(React form) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 745.6399999999999864 Td
+(   |) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 734.6399999999999864 Td
+(   +-- API reachable and accepts request --> MySQL --> mark Synced) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 723.6399999999999864 Td
+(   |) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 712.6399999999999864 Td
+(   +-- API unavailable --> IndexedDB outbox --> mark Pending) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 701.6399999999999864 Td
+(                                             |) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 690.6399999999999864 Td
+(                                  API reachable again) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 679.6399999999999864 Td
+(                                             |) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 668.6399999999999864 Td
+(                                 submit with idempotency key) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 657.6399999999999864 Td
+(                                   /                   \\) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 646.6399999999999864 Td
+(                              accepted              rejected/conflict) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 635.6399999999999864 Td
+(                                 |                       |) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 624.6399999999999864 Td
+(                            mark Synced           Needs attention) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 597.6399999999999864 Td
+(6. Suggested outbox record) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 571.8399999999999181 m
+541.2799999999999727 571.8399999999999181 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 563.8399999999999181 Td
+(Each queued item should have fields similar to:) Tj
+ET
+0.96 0.97 0.98 rg
+0.87 0.9 0.93 RG
+58. 545.92999999999995 m
+537.2799999999999727 545.92999999999995 l
+539.4891389993231314 545.92999999999995 541.2799999999999727 544.1391389993231087 541.2799999999999727 541.92999999999995 c
+541.2799999999999727 410.92999999999995 l
+541.2799999999999727 408.7208610006767913 539.070861000676814 406.92999999999995 537.2799999999999727 406.92999999999995 c
+58. 406.92999999999995 l
+55.7908610006768271 406.92999999999995 54. 409.1391389993231087 54. 410.92999999999995 c
+54. 541.92999999999995 l
+54. 544.1391389993231087 56.2091389993231729 545.92999999999995 58. 545.92999999999995 c
+h
+B
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 532.92999999999995 Td
+({) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 521.92999999999995 Td
+(  "id": "client-generated-unique-id",) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 510.92999999999995 Td
+(  "entityType": "inventoryAdjustment",) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 499.92999999999995 Td
+(  "payload": {},) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 488.92999999999995 Td
+(  "createdAt": "ISO-8601 timestamp",) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 477.92999999999995 Td
+(  "status": "pending",) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 466.92999999999995 Td
+(  "attemptCount": 0,) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 455.92999999999995 Td
+(  "lastError": null,) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 444.92999999999995 Td
+(  "accountId": "current-account",) Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 433.92999999999995 Td
+(  "userId": "current-user") Tj
+ET
+BT
+/F5 8.2 Tf
+9.4299999999999979 TL
+0.188 0.243 0.314 rg
+65. 422.92999999999995 Td
+(}) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 400.92999999999995 Td
+(The exact payload depends on the chosen first form. Do not store passwords, session tokens, or) Tj
+T* (payment card details in queued records. Protect access to local records and define cleanup behavior for) Tj
+T* (logout, account switching, and shared devices.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 343.1999999999999318 Td
+(7. Sync and error handling rules) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 317.3999999999999773 m
+541.2799999999999727 317.3999999999999773 l
+S
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 309.3999999999999773 Td
+(- Send one queued item at a time initially; this makes ordering and errors easier to understand.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 291.1999999999999318 Td
+(- Keep the original item until the server confirms success.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 272.9999999999998863 Td
+(- Retry transient network and server errors with a delay, avoiding rapid repeated requests.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 254.7999999999998408 Td
+(- Do not retry permanent validation or permission failures indefinitely; show them as **Needs attention**.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 236.5999999999997954 Td
+(- Use the idempotency key so a lost response followed by a retry cannot duplicate a write.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 218.3999999999997499 Td
+(- Define conflict behavior per record type. For example, if stock changed on the server while the device was) Tj
+T* (offline, the app may need to refresh and ask the user to review the adjustment.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 185.9999999999997726 Td
+(- Ensure tenant/account ownership is checked on the server; a client-supplied account ID is not trusted by) Tj
+T* (itself.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 146.5999999999997954 Td
+(8. Implementation phases) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 120.7999999999998408 m
+541.2799999999999727 120.7999999999998408 l
+S
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 110.7999999999998408 Td
+(Phase 1 - Scope and rules) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 87.5499999999998408 Td
+(- Select the first supported form.) Tj
+ET
+0.88 0.9 0.93 RG
+0.5 w
+54. 34. m
+541.2799999999999727 34. l
+S
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+54. 21. Td
+(Offline Entry and Sync | Feature Proposal) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+536.8799999999999955 21. Td
+(3) Tj
+ET
+endstream
+endobj
+9 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 10 0 R
+>>
+endobj
+10 0 obj
+<<
+/Length 5287
+>>
+stream
+0.7 w
+0.86 0.89 0.93 RG
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 789.8899999999999864 Td
+(- Identify required fields, permissions, ordering requirements, and conflict cases.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 771.6899999999999409 Td
+(- Agree on which operations are excluded from offline mode.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 749.4900000000000091 Td
+(Phase 2 - Local outbox and interface) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 726.2400000000000091 Td
+(- Add IndexedDB storage and queue lifecycle helpers.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 708.0399999999999636 Td
+(- Add the pending count and per-entry status UI.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 689.8400000000000318 Td
+(- Update the selected form to save locally when the API is unavailable.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 667.6399999999999864 Td
+(Phase 3 - Reliable backend sync) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 644.3899999999999864 Td
+(- Add idempotency-key handling to the selected Express endpoint and MySQL persistence.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 626.1900000000000546 Td
+(- Add the sync manager, retry behavior, and structured error responses.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 607.9900000000000091 Td
+(- Keep existing online submissions working through the same backend rules.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 585.7900000000000773 Td
+(Phase 4 - Validation and pilot) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 562.5400000000000773 Td
+(- Walk through offline save, refresh/reopen, reconnect, successful sync, duplicate retry, validation failure,) Tj
+T* (conflict, logout, and account switching scenarios.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 530.1400000000001 Td
+(- Pilot with the selected form and a small user group.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 511.9400000000001114 Td
+(- Review unresolved entries and operational feedback before adding more forms.) Tj
+ET
+BT
+/F2 12.5 Tf
+14.3749999999999982 TL
+0.173 0.412 0.651 rg
+54. 489.7400000000001228 Td
+(Phase 5 - Expand carefully) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 466.4900000000001228 Td
+(- Add other low-risk forms one by one.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 448.2900000000001342 Td
+(- Design separate safeguards for sales, invoices, and payment-related workflows before supporting them) Tj
+T* (offline.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 408.8900000000001569 Td
+(9. Acceptance criteria) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 383.0900000000001455 m
+541.2799999999999727 383.0900000000001455 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 375.0900000000001455 Td
+(The first release is ready when:) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 352.1800000000001205 Td
+(- A supported form can be saved while the API is unavailable.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 333.9800000000001319 Td
+(- The entry remains after a page reload or browser restart.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 315.7800000000000864 Td
+(- The interface clearly labels it as pending and not yet on the server.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 297.5800000000000409 Td
+(- Restoring API access eventually syncs the entry and updates its status.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 279.3799999999999955 Td
+(- Retrying the same item does not create a duplicate server record.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 261.17999999999995 Td
+(- Rejected entries remain visible with an understandable reason and are not silently discarded.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 242.9799999999999045 Td
+(- Normal online saves continue to work.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 224.779999999999859 Td
+(- Queued data is isolated to the correct user/account and handled safely at logout or account switch.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 199.5799999999998136 Td
+(10. Meeting demo plan) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 173.779999999999859 m
+541.2799999999999727 173.779999999999859 l
+S
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 165.779999999999859 Td
+(1. Open the selected supported form while connected.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 144.8699999999998909 Td
+(2. Disable the network or make the API unavailable.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 123.9599999999999227 Td
+(3. Enter and save a record; show Pending sync and the pending count.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 103.0499999999999545 Td
+(4. Refresh the page; show that the pending record remains.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 82.1399999999999864 Td
+(5. Restore API access and trigger sync.) Tj
+ET
+0.88 0.9 0.93 RG
+0.5 w
+54. 34. m
+541.2799999999999727 34. l
+S
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+54. 21. Td
+(Offline Entry and Sync | Feature Proposal) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+536.8799999999999955 21. Td
+(4) Tj
+ET
+endstream
+endobj
+11 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 12 0 R
+>>
+endobj
+12 0 obj
+<<
+/Length 3743
+>>
+stream
+0.7 w
+0.86 0.89 0.93 RG
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 789.8899999999999864 Td
+(6. Show the record marked Synced and present on the server-backed screen.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 768.9800000000000182 Td
+(7. Optionally demonstrate a rejected entry remaining visible as Needs attention.) Tj
+ET
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.188 0.22 0.267 rg
+54. 746.0699999999999363 Td
+(For a reliable demonstration, use browser developer tools to take the API offline or use a remote backend) Tj
+T* (and disconnect the device. If the frontend, backend, and MySQL are all local, disabling internet may) Tj
+T* (leave local requests working.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 688.3399999999999181 Td
+(11. Risks and decisions for the team) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 662.5399999999999636 m
+541.2799999999999727 662.5399999999999636 l
+S
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 654.5399999999999636 Td
+(- **Conflicts:** What should happen if stock or another record changes on the server before a queued entry) Tj
+T* (arrives?) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 622.1399999999999864 Td
+(- **Sensitive actions:** Which forms must remain online-only?) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 603.9399999999999409 Td
+(- **Shared devices:** Should pending records be cleared, retained, or require confirmation on logout?) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 585.7400000000000091 Td
+(- **Storage limits:** How should the app notify users if local storage is unavailable or full?) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 567.5399999999999636 Td
+(- **Data loss:** Browser storage can be cleared by a user or device policy; the app should communicate that) Tj
+T* (pending records exist and should be synced as soon as possible.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.188 0.22 0.267 rg
+62. 535.1399999999999864 Td
+(- **Security:** Local browser storage is not a substitute for server-side authentication and authorization.) Tj
+ET
+BT
+/F2 16 Tf
+18.3999999999999986 TL
+0.11 0.184 0.302 rg
+54. 509.9399999999999977 Td
+(12. Short presentation summary) Tj
+ET
+0.86 0.89 0.93 RG
+0.7 w
+54. 484.1399999999999864 m
+541.2799999999999727 484.1399999999999864 l
+S
+0.94 0.96 0.98 rg
+0.17 0.41 0.65 RG
+58. 481.1399999999999864 m
+537.2799999999999727 481.1399999999999864 l
+539.4891389993231314 481.1399999999999864 541.2799999999999727 479.3491389993231451 541.2799999999999727 477.1399999999999864 c
+541.2799999999999727 392.1399999999999864 l
+541.2799999999999727 389.9308610006768276 539.070861000676814 388.1399999999999864 537.2799999999999727 388.1399999999999864 c
+58. 388.1399999999999864 l
+55.7908610006768271 388.1399999999999864 54. 390.3491389993231451 54. 392.1399999999999864 c
+54. 477.1399999999999864 l
+54. 479.3491389993231451 56.2091389993231729 481.1399999999999864 58. 481.1399999999999864 c
+h
+B
+BT
+/F1 10.5 Tf
+12.0749999999999993 TL
+0.11 0.184 0.302 rg
+67. 467.1399999999999864 Td
+(We will add an IndexedDB outbox for selected forms. If the API is unavailable, the app will save the) Tj
+T* (entry on the device and mark it Pending. When the API returns, a sync manager will submit it with a) Tj
+T* (unique idempotency key, so retries do not create duplicates. The backend will still validate) Tj
+T* (permissions and business rules, and any rejected or conflicting entry will remain visible for staff to) Tj
+T* (resolve.) Tj
+ET
+0.88 0.9 0.93 RG
+0.5 w
+54. 34. m
+541.2799999999999727 34. l
+S
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+54. 21. Td
+(Offline Entry and Sync | Feature Proposal) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.373 0.424 0.49 rg
+536.8799999999999955 21. Td
+(5) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R ]
+/Count 5
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+19 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+20 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+21 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+22 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+23 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+24 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+25 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+26 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 13 0 R
+/F2 14 0 R
+/F3 15 0 R
+/F4 16 0 R
+/F5 17 0 R
+/F6 18 0 R
+/F7 19 0 R
+/F8 20 0 R
+/F9 21 0 R
+/F10 22 0 R
+/F11 23 0 R
+/F12 24 0 R
+/F13 25 0 R
+/F14 26 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+27 0 obj
+<<
+/Producer (jsPDF 4.0.0)
+/CreationDate (D:20261202120753+05'00')
+>>
+endobj
+28 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 29
+0000000000 65535 f 
+0000029132 00000 n 
+0000030979 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000004847 00000 n 
+0000004984 00000 n 
+0000012093 00000 n 
+0000012230 00000 n 
+0000019719 00000 n 
+0000019857 00000 n 
+0000025197 00000 n 
+0000025336 00000 n 
+0000029214 00000 n 
+0000029340 00000 n 
+0000029471 00000 n 
+0000029605 00000 n 
+0000029743 00000 n 
+0000029867 00000 n 
+0000029996 00000 n 
+0000030128 00000 n 
+0000030264 00000 n 
+0000030392 00000 n 
+0000030519 00000 n 
+0000030648 00000 n 
+0000030781 00000 n 
+0000030883 00000 n 
+0000031232 00000 n 
+0000031318 00000 n 
+trailer
+<<
+/Size 29
+/Root 28 0 R
+/Info 27 0 R
+/ID [ <77CB2869607D917D1E8DBEC00364A855> <77CB2869607D917D1E8DBEC00364A855> ]
+>>
+startxref
+31422
+%%EOF

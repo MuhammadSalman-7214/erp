@@ -2,6 +2,7 @@ const { v4: uuidv4 } = require("uuid");
 const query = require("../libs/dbQuery.js");
 const logActivity = require("../libs/logger");
 const { nextCounterValue } = require("../libs/invoiceNumber");
+const { receiveStock } = require("../services/inventoryEngine");
 
 const toNumberOrUndefined = (value) => {
   if (value === "" || value === null || value === undefined) return undefined;
@@ -105,7 +106,20 @@ module.exports.Addproduct = async (req, res) => {
       salePrice,
       salesPrice,
       Price,
+      unit,
+      vendor,
+      reorderLevel,
+      openingWarehouseId,
+      openingQuantity,
     } = req.body;
+
+    const resolvedUnit = String(unit || "Piece").trim().slice(0, 50) || "Piece";
+    const resolvedReorder = Math.max(
+      0,
+      Math.floor(toNumberOrUndefined(reorderLevel) ?? 50),
+    );
+    const resolvedVendor = vendor ? Number(vendor) || null : null;
+    const openingQty = toNumberOrUndefined(openingQuantity) ?? 0;
 
     const resolvedCompany = (company || brand || "").trim();
 
@@ -143,6 +157,51 @@ module.exports.Addproduct = async (req, res) => {
       return res.status(400).json({
         error: `Duplicate product codes in request: ${Array.from(duplicateCodes).join(", ")}`,
       });
+    }
+
+    if (resolvedVendor) {
+      const vendorRows = await query(
+        "SELECT id FROM vendors WHERE id = ? AND user_id = ? LIMIT 1",
+        [resolvedVendor, userId],
+      );
+      if (!vendorRows.length) {
+        return res.status(404).json({ error: "Vendor not found" });
+      }
+    }
+
+    // Opening stock is booked through the inventory engine (ledger + batch +
+    // rollup), so it needs a code to hang the stock on and a valid warehouse.
+    // Variant products carry a quantity per code; a plain product carries a
+    // single openingQuantity that goes on its first code.
+    const sentCodeList =
+      Array.isArray(req.body.productCodes) && req.body.productCodes.length > 0;
+    const openingEntries = [];
+    if (sentCodeList) {
+      normalizedCodes.forEach((code) => {
+        if (code.quantity > 0) {
+          openingEntries.push({ code: code.code, quantity: code.quantity });
+        }
+      });
+    } else if (openingQty > 0 && normalizedCodes[0]) {
+      openingEntries.push({
+        code: normalizedCodes[0].code,
+        quantity: openingQty,
+      });
+    }
+    const wantsOpeningStock = openingEntries.length > 0 || openingQty > 0;
+    if (wantsOpeningStock) {
+      if (!hasCodes) {
+        return res.status(400).json({
+          error: "Add a product code to book opening stock against.",
+        });
+      }
+      const warehouseRows = await query(
+        "SELECT id FROM warehouses WHERE id = ? AND user_id = ? LIMIT 1",
+        [openingWarehouseId || 0, userId],
+      );
+      if (!warehouseRows.length) {
+        return res.status(400).json({ error: "Choose a warehouse for the opening stock." });
+      }
     }
 
     let resolvedCategoryId = Category || null;
@@ -209,7 +268,7 @@ module.exports.Addproduct = async (req, res) => {
     let createdProductId;
     try {
       const result = await query(
-        "INSERT INTO products (user_id, name, description, company, brand, Category, purchasePrice, tradePrice, salePrice, pricing, priceHistory, Price, sku, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO products (user_id, name, description, company, brand, Category, purchasePrice, tradePrice, salePrice, pricing, priceHistory, Price, sku, vendor, unit, reorderLevel, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           userId,
           name,
@@ -224,6 +283,9 @@ module.exports.Addproduct = async (req, res) => {
           JSON.stringify(priceHistory || []),
           resolvedSalePrice === undefined ? null : resolvedSalePrice,
           uuidv4(),
+          resolvedVendor,
+          resolvedUnit,
+          resolvedReorder,
           new Date(),
         ],
       );
@@ -238,12 +300,14 @@ module.exports.Addproduct = async (req, res) => {
 
     let createdCodes = [];
     if (hasCodes) {
-      const values = normalizedCodes.map((code) => [
+      const values = normalizedCodes.map((code, index) => [
         userId,
         createdProductId,
         code.code,
         code.variantName,
-        Number(code.quantity || 0),
+        // Opening stock is booked by the inventory engine below, which also
+        // rolls it up into this column.
+        wantsOpeningStock ? 0 : Number(code.quantity || 0),
       ]);
       try {
         await query(
@@ -259,6 +323,38 @@ module.exports.Addproduct = async (req, res) => {
           success: false,
           message: "Database error",
           error: err,
+        });
+      }
+    }
+
+    if (wantsOpeningStock && createdCodes.length) {
+      try {
+        for (const entry of openingEntries) {
+          const target = createdCodes.find((row) => row.code === entry.code);
+          if (!target) continue;
+          await receiveStock({
+            accountId: userId,
+            productCodeId: target.id,
+            warehouseId: Number(openingWarehouseId),
+            quantity: entry.quantity,
+            costPrice: resolvedPurchasePrice ?? 0,
+            referenceType: "OPENING_STOCK",
+            referenceId: createdProductId,
+            performedBy: req.user.userId,
+            reason: "Opening stock",
+            idempotencyKey: "opening-" + createdProductId + "-" + target.id,
+          });
+        }
+        createdCodes = await query(
+          "SELECT * FROM product_codes WHERE user_id = ? AND product = ?",
+          [userId, createdProductId],
+        );
+      } catch (err) {
+        return res.status(500).json({
+          success: false,
+          message:
+            "Product was created, but the opening stock could not be booked: " +
+            (err.message || "unknown error"),
         });
       }
     }
@@ -290,6 +386,9 @@ module.exports.Addproduct = async (req, res) => {
         company: resolvedCompany,
         brand: brand || resolvedCompany,
         Category: resolvedCategoryId,
+        vendor: resolvedVendor,
+        unit: resolvedUnit,
+        reorderLevel: resolvedReorder,
         purchasePrice: resolvedPurchasePrice ?? 0,
         tradePrice: resolvedTradePrice ?? 0,
         salePrice: resolvedSalePrice ?? 0,
@@ -319,7 +418,7 @@ module.exports.getProduct = async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "asc" ? "ASC" : "DESC";
@@ -343,6 +442,9 @@ module.exports.getProduct = async (req, res) => {
           p.createdAt,
           p.image,
           p.Category,
+          p.vendor,
+          p.unit,
+          p.reorderLevel,
           c.id AS category_id,
           c.name AS category_name
         FROM products p
@@ -469,6 +571,9 @@ module.exports.EditProduct = async (req, res) => {
       salePrice,
       salesPrice,
       Price,
+      unit,
+      vendor,
+      reorderLevel,
     } = req.body;
     const { id } = req.params;
     // Business data (products/categories/codes) is scoped by the tenant's
@@ -544,8 +649,32 @@ module.exports.EditProduct = async (req, res) => {
       ? toNumberOrUndefined(tradePrice)
       : undefined;
 
+    let nextVendor = existingProduct.vendor ?? null;
+    if (vendor !== undefined) {
+      nextVendor = vendor ? Number(vendor) || null : null;
+      if (nextVendor) {
+        const vendorRows = await query(
+          "SELECT id FROM vendors WHERE id = ? AND user_id = ? LIMIT 1",
+          [nextVendor, userId],
+        );
+        if (!vendorRows.length) {
+          return res.status(404).json({ message: "Vendor not found" });
+        }
+      }
+    }
+    const reorderInput = toNumberOrUndefined(reorderLevel);
+
     const updates = {
       name,
+      vendor: nextVendor,
+      unit:
+        unit === undefined
+          ? existingProduct.unit || "Piece"
+          : String(unit || "Piece").trim().slice(0, 50) || "Piece",
+      reorderLevel:
+        reorderInput === undefined
+          ? existingProduct.reorderLevel ?? 50
+          : Math.max(0, Math.floor(reorderInput)),
       description: description ?? existingProduct.description,
       company:
         (company || "").trim() ||
@@ -619,7 +748,7 @@ module.exports.EditProduct = async (req, res) => {
 
     try {
       await query(
-        "UPDATE products SET name = ?, description = ?, company = ?, brand = ?, Category = ?, purchasePrice = ?, tradePrice = ?, salePrice = ?, pricing = ?, priceHistory = ?, Price = ? WHERE id = ? AND user_id = ?",
+        "UPDATE products SET name = ?, description = ?, company = ?, brand = ?, Category = ?, purchasePrice = ?, tradePrice = ?, salePrice = ?, pricing = ?, priceHistory = ?, Price = ?, vendor = ?, unit = ?, reorderLevel = ? WHERE id = ? AND user_id = ?",
         [
           updates.name,
           updates.description,
@@ -632,6 +761,9 @@ module.exports.EditProduct = async (req, res) => {
           JSON.stringify(nextPricing || {}),
           JSON.stringify(nextHistory || []),
           updates.Price,
+          updates.vendor,
+          updates.unit,
+          updates.reorderLevel,
           id,
           userId,
         ],
@@ -1231,5 +1363,113 @@ module.exports.generateProductCode = async (req, res) => {
     res
       .status(500)
       .json({ message: "Error generating product code", error: error.message });
+  }
+};
+
+// GET /product/:productId/summary — one round trip for the product detail
+// panel: codes, stock by warehouse (sellable vs. held), recent ledger entries
+// and lifetime sold/purchased quantities.
+module.exports.getProductSummary = async (req, res) => {
+  try {
+    const accountId = req.user.accountId;
+    const { productId } = req.params;
+
+    const productRows = await query(
+      "SELECT * FROM products WHERE id = ? AND user_id = ? LIMIT 1",
+      [productId, accountId],
+    );
+    const product = productRows[0];
+    if (!product) {
+      return res.status(404).json({ success: false, message: "Product not found" });
+    }
+
+    const codes = await query(
+      "SELECT id, code, variantName, quantity FROM product_codes WHERE product = ? AND user_id = ? ORDER BY id ASC",
+      [productId, accountId],
+    );
+    const codeIds = codes.map((c) => c.id);
+
+    let warehouses = [];
+    let transactions = [];
+    if (codeIds.length) {
+      const marks = codeIds.map(() => "?").join(", ");
+      warehouses = await query(
+        `SELECT b.warehouse_id AS warehouseId, w.name AS warehouseName,
+                SUM(CASE WHEN b.status = 'AVAILABLE' THEN b.quantity ELSE 0 END) AS available,
+                SUM(CASE WHEN b.status IN ('RESERVED', 'PICKED') THEN b.quantity ELSE 0 END) AS reserved
+         FROM inventory_batches b
+         LEFT JOIN warehouses w ON w.id = b.warehouse_id
+         WHERE b.user_id = ? AND b.product_code_id IN (${marks})
+         GROUP BY b.warehouse_id, w.name
+         ORDER BY w.name ASC`,
+        [accountId, ...codeIds],
+      );
+      transactions = await query(
+        `SELECT t.id, t.type, t.quantity, t.reason, t.reference_type AS referenceType,
+                t.createdAt, t.warehouse_id AS warehouseId, w.name AS warehouseName,
+                pc.code, pc.variantName
+         FROM inventory_transactions t
+         LEFT JOIN warehouses w ON w.id = t.warehouse_id
+         LEFT JOIN product_codes pc ON pc.id = t.product_code_id
+         WHERE t.user_id = ? AND t.product_code_id IN (${marks})
+         ORDER BY t.createdAt DESC, t.id DESC
+         LIMIT 10`,
+        [accountId, ...codeIds],
+      );
+    }
+
+    const soldRows = await query(
+      "SELECT COALESCE(SUM(quantity), 0) AS qty FROM sale_items WHERE product = ? AND user_id = ?",
+      [productId, accountId],
+    );
+    const purchasedRows = await query(
+      `SELECT COALESCE(SUM(oi.quantity), 0) AS qty
+       FROM order_items oi JOIN orders o ON o.id = oi.order_id
+       WHERE oi.product = ? AND oi.user_id = ? AND o.cancelled = 0`,
+      [productId, accountId],
+    );
+
+    const totalQuantity = codes.reduce((sum, c) => sum + Number(c.quantity || 0), 0);
+    let categoryName = null;
+    if (product.Category) {
+      const categoryRows = await query(
+        "SELECT name FROM categories WHERE id = ? AND user_id = ? LIMIT 1",
+        [product.Category, accountId],
+      );
+      categoryName = categoryRows[0]?.name || null;
+    }
+    return res.status(200).json({
+      success: true,
+      summary: {
+        product: {
+          id: product.id,
+          name: product.name,
+          categoryName,
+          code: codes[0]?.code || null,
+          purchasePrice: Number(product.purchasePrice) || 0,
+          tradePrice: Number(product.tradePrice) || 0,
+          salePrice: Number(product.salePrice) || 0,
+          unit: product.unit || null,
+          vendor: product.vendor || null,
+          reorderLevel: Number(product.reorderLevel) || 0,
+        },
+        codes: codes.map((c) => ({ ...c, quantity: Number(c.quantity || 0) })),
+        totalQuantity,
+        warehouses: warehouses.map((w) => ({
+          ...w,
+          available: Number(w.available || 0),
+          reserved: Number(w.reserved || 0),
+        })),
+        transactions,
+        soldQuantity: Number(soldRows[0]?.qty || 0),
+        purchasedQuantity: Number(purchasedRows[0]?.qty || 0),
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Error loading product summary",
+      error: error.message,
+    });
   }
 };

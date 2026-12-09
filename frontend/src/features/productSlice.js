@@ -2,6 +2,8 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
 import toast from "react-hot-toast";
 import { uppercasePayload } from "../lib/uppercasePayload";
+import { submitOfflineMutation } from "../lib/offlineMutations";
+import { getOfflineScope, getOfflineSnapshot } from "../lib/offlineOutbox";
 
 const initialState = {
   getallproduct: [],
@@ -18,20 +20,19 @@ const initialState = {
   isproductcodegenerate: false,
   isproductcodeupdate: false,
   isproductcodedelete: false,
+  offlineSnapshotAt: null,
 };
 
 const getId = (value) => value?.id ?? value?.id ?? value;
 
 export const Addproduct = createAsyncThunk(
   "product/addproduct",
-  async (product, { rejectWithValue }) => {
+  async (product, { rejectWithValue, getState }) => {
     try {
       const normalizedProduct = uppercasePayload(product);
 
-      const response = await axiosInstance.post("product", normalizedProduct, {
-        withCredentials: true,
-      });
-      return response.data.product;
+      const result = await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: "product", payload: normalizedProduct, entityType: "product", entityLabel: `Product: ${normalizedProduct.name || "New entry"}` });
+      return result?.offlinePending ? result : result.product;
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Product adding failed",
@@ -42,7 +43,7 @@ export const Addproduct = createAsyncThunk(
 
 export const EditProduct = createAsyncThunk(
   "product/editproduct",
-  async ({ id, updatedData }, { rejectWithValue }) => {
+  async ({ id, updatedData }, { rejectWithValue, getState }) => {
     if (!updatedData) {
       console.log("No data to update!");
       return rejectWithValue("No updated data provided");
@@ -51,13 +52,7 @@ export const EditProduct = createAsyncThunk(
     try {
       const normalizedData = uppercasePayload(updatedData);
 
-      const response = await axiosInstance.put(
-        `/product/${id}`,
-        normalizedData,
-        {},
-      );
-
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "PUT", url: `product/${id}`, payload: normalizedData, entityType: "product", entityLabel: `Product: ${updatedData?.name || "Update"}` });
     } catch (error) {
       const errorMessage =
         error.response?.data?.message || "Failed to update product";
@@ -86,14 +81,33 @@ export const Removeproduct = createAsyncThunk(
 export const gettingallproducts = createAsyncThunk(
   "product/getproduct",
   async (
-    { page = 1, pageSize = 10, sortDir = "desc" } = {},
-    { rejectWithValue },
+    { page = 1, pageSize = 1000, sortDir = "desc" } = {},
+    { rejectWithValue, getState },
   ) => {
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const cached = await getOfflineSnapshot(getOfflineScope(getState()?.auth?.user));
+        if (!cached?.data?.products) return rejectWithValue("No offline product catalog is available on this device.");
+        return {
+          Products: cached.data.products,
+          pagination: { page: 1, pageSize: cached.data.products.length, totalItems: cached.data.products.length, totalPages: 1 },
+          offlineSnapshotAt: new Date(cached.cachedAt).toISOString(),
+        };
+      }
       const response = await axiosInstance.get("product", {
         params: { page, pageSize, sortDir },
         withCredentials: true,
       });
+      if (response.offlineCache) {
+        const cached = await getOfflineSnapshot(getOfflineScope(getState()?.auth?.user));
+        if (cached?.data?.products) {
+          return {
+            Products: cached.data.products,
+            pagination: { page: 1, pageSize: cached.data.products.length, totalItems: cached.data.products.length, totalPages: 1 },
+            offlineSnapshotAt: new Date(cached.cachedAt).toISOString(),
+          };
+        }
+      }
       return response.data;
     } catch (error) {
       return rejectWithValue(
@@ -144,15 +158,11 @@ export const getTopProductsByQuantity = createAsyncThunk(
 
 export const addProductCode = createAsyncThunk(
   "product/addProductCode",
-  async ({ productId, codeData }, { rejectWithValue }) => {
+  async ({ productId, codeData }, { rejectWithValue, getState }) => {
     try {
       const normalizedCodeData = uppercasePayload(codeData);
-      const response = await axiosInstance.post(
-        `product/${productId}/codes`,
-        normalizedCodeData,
-        { withCredentials: true },
-      );
-      return { productId, productCode: response.data.productCode };
+      const result = await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: `product/${productId}/codes`, payload: normalizedCodeData, entityType: "product", entityLabel: "Product barcode" });
+      return result?.offlinePending ? result : { productId, productCode: result.productCode };
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Product code creation failed",
@@ -163,14 +173,10 @@ export const addProductCode = createAsyncThunk(
 
 export const generateProductCode = createAsyncThunk(
   "product/generateProductCode",
-  async ({ productId, codeData = {} }, { rejectWithValue }) => {
+  async ({ productId, codeData = {} }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.post(
-        `product/${productId}/codes/generate`,
-        codeData,
-        { withCredentials: true },
-      );
-      return { productId, productCode: response.data.productCode };
+      const result = await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: `product/${productId}/codes/generate`, payload: codeData, entityType: "product", entityLabel: "Generate product barcode" });
+      return result?.offlinePending ? result : { productId, productCode: result.productCode };
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Barcode generation failed",
@@ -181,15 +187,10 @@ export const generateProductCode = createAsyncThunk(
 
 export const updateProductCode = createAsyncThunk(
   "product/updateProductCode",
-  async ({ codeId, updates }, { rejectWithValue }) => {
+  async ({ codeId, updates }, { rejectWithValue, getState }) => {
     try {
       const normalizedUpdates = uppercasePayload(updates);
-      const response = await axiosInstance.put(
-        `product/code/${codeId}`,
-        normalizedUpdates,
-        { withCredentials: true },
-      );
-      return response.data.productCode;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "PUT", url: `product/code/${codeId}`, payload: normalizedUpdates, entityType: "product", entityLabel: "Product barcode update" });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Product code update failed",
@@ -227,6 +228,7 @@ const productSlice = createSlice({
         state.isallproductget = false;
         state.getallproduct = action.payload.Products || [];
         state.pagination = action.payload.pagination || state.pagination;
+        state.offlineSnapshotAt = action.payload.offlineSnapshotAt || null;
       })
 
       .addCase(gettingallproducts.rejected, (state) => {
@@ -251,6 +253,7 @@ const productSlice = createSlice({
       })
       .addCase(Addproduct.fulfilled, (state, action) => {
         state.isproductadd = false;
+        if (action.payload?.offlinePending) return;
         state.getallproduct.push(action.payload);
       })
       .addCase(Addproduct.rejected, (state) => {
@@ -273,6 +276,7 @@ const productSlice = createSlice({
       })
       .addCase(EditProduct.fulfilled, (state, action) => {
         state.iseditedProduct = false;
+        if (action.payload?.offlinePending) return;
         state.editedProduct = action.payload;
       })
       .addCase(EditProduct.rejected, (state) => {
@@ -292,6 +296,7 @@ const productSlice = createSlice({
       })
       .addCase(addProductCode.fulfilled, (state, action) => {
         state.isproductcodeadd = false;
+        if (action.payload?.offlinePending) return;
         const { productId, productCode } = action.payload || {};
         if (!productId || !productCode) return;
         const productIndex = state.getallproduct.findIndex(
@@ -318,6 +323,7 @@ const productSlice = createSlice({
       })
       .addCase(generateProductCode.fulfilled, (state, action) => {
         state.isproductcodegenerate = false;
+        if (action.payload?.offlinePending) return;
         const { productId, productCode } = action.payload || {};
         if (!productId || !productCode) return;
         const productIndex = state.getallproduct.findIndex(
@@ -344,6 +350,7 @@ const productSlice = createSlice({
       })
       .addCase(updateProductCode.fulfilled, (state, action) => {
         state.isproductcodeupdate = false;
+        if (action.payload?.offlinePending) return;
         const productCode = action.payload;
         if (!productCode?.product) return;
         const productIndex = state.getallproduct.findIndex(

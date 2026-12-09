@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import axiosInstance from "../lib/axios";
+import AskBusinessCard from "../Components/AskBusinessCard";
 import {
   BarChart3,
   CalendarDays,
@@ -68,64 +69,35 @@ function AIInsightsHistoryPage() {
   const latestInsight = useMemo(() => insights[0] || null, [insights]);
 
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 rounded-lg border border-teal-100 bg-white px-6 py-5 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-teal-100 bg-teal-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] text-teal-700">
-              <Sparkles className="h-3.5 w-3.5" />
-              AI Insights Archive
-            </div>
-            <h1 className="mt-3 text-3xl font-bold text-slate-900">
-              Business Insights History
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              Review the latest 14 AI insights, recommendations, and product
-              performance snapshots.
-            </p>
-          </div>
+    <div className="min-h-[92vh] bg-souq-page p-4 sm:p-5">
+      <AskBusinessCard />
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3">
-              <p className="text-xs uppercase tracking-[0.22em] text-slate-500">
-                Total Reports
-              </p>
-              <p className="mt-2 text-2xl font-bold text-slate-900">
-                {totalInsights}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3">
-              <p className="text-xs uppercase tracking-[0.22em] text-slate-500">
-                Latest Date
-              </p>
-              <p className="mt-2 text-base font-semibold text-slate-900">
-                {formatDate(latestInsight?.date)}
-              </p>
-            </div>
-            <div className="rounded-lg border border-slate-100 bg-slate-50 px-4 py-3">
-              <p className="text-xs uppercase tracking-[0.22em] text-slate-500">
-                Status
-              </p>
-              <p className="mt-2 text-base font-semibold text-teal-700">
-                {loading ? "Loading" : "Ready"}
-              </p>
-            </div>
+      <section aria-label="Insight history" className="souq-card mb-[15px]">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">Daily insights</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">The latest 14 AI insights, recommendations and product performance snapshots</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <span className="souq-pill souq-pill-blue">{totalInsights} reports</span>
+            <span className="souq-pill souq-pill-gray">Latest: {formatDate(latestInsight?.date)}</span>
+            <span className={`souq-pill ${loading ? "souq-pill-amber" : "souq-pill-green"}`}>{loading ? "Loading" : "Ready"}</span>
           </div>
         </div>
-      </div>
+      </section>
 
       {error ? (
-        <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="mb-[15px] rounded-2xl border border-[#F4B9C0] bg-[#FDECEE] px-4 py-3 text-sm text-[#C0243B]">
           {error}
         </div>
       ) : null}
 
-      <div className="space-y-2">
+      <div className="space-y-[15px]">
         {loading
           ? Array.from({ length: 3 }).map((_, index) => (
               <div
                 key={index}
-                className="rounded-lg border border-slate-100 bg-white p-5 shadow-sm animate-pulse"
+                className="souq-card animate-pulse"
               >
                 <div className="h-5 w-44 rounded-full bg-slate-200" />
                 <div className="mt-4 h-4 w-full rounded-full bg-slate-100" />
@@ -158,7 +130,7 @@ function AIInsightsHistoryPage() {
               return (
                 <div
                   key={insight.id}
-                  className="overflow-hidden rounded-lg border border-slate-100 bg-white shadow-sm"
+                  className="souq-card !p-0 overflow-hidden"
                 >
                   <button
                     type="button"

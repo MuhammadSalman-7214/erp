@@ -209,9 +209,20 @@ module.exports.getReceipts = async (req, res) => {
     }
 
     const receipts = await query(
-      `SELECT gr.*, w.name AS warehouseName
+      `SELECT gr.*, w.name AS warehouseName,
+              v.name AS vendorName,
+              ru.name AS receivedByName,
+              (SELECT COALESCE(SUM(gl.received_qty), 0) FROM goods_receipt_lines gl
+                WHERE gl.receipt_id = gr.id AND gl.condition_status = 'ACCEPTED') AS acceptedQty,
+              (SELECT GROUP_CONCAT(DISTINCT wl.name ORDER BY wl.name SEPARATOR ', ')
+                FROM goods_receipt_lines gl2
+                INNER JOIN warehouse_locations wl ON wl.id = gl2.location_id
+                WHERE gl2.receipt_id = gr.id) AS locationNames
        FROM goods_receipts gr
        INNER JOIN warehouses w ON w.id = gr.warehouse_id
+       LEFT JOIN orders o ON o.id = gr.order_id AND o.user_id = gr.user_id
+       LEFT JOIN vendors v ON v.id = o.vendor AND v.user_id = gr.user_id
+       LEFT JOIN users ru ON ru.id = gr.received_by
        WHERE ${conditions.join(" AND ")}
        ORDER BY gr.createdAt DESC`,
       params,
@@ -320,10 +331,19 @@ module.exports.updateReceiptLine = async (req, res) => {
       return res.status(scanFailure.status).json(scanFailure.body);
     }
 
+    // Bins are optional in the warehouse setup ("skip them if you keep all
+    // stock in one place"), so a putaway location is only demanded once the
+    // warehouse actually has locations to choose from.
     if (condition === "ACCEPTED" && !locationId) {
-      return res.status(400).json({
-        message: "A putaway location is required to accept stock into inventory",
-      });
+      const binRows = await query(
+        "SELECT COUNT(*) AS count FROM warehouse_locations WHERE warehouse_id = ? AND user_id = ?",
+        [receipt.warehouse_id, accountId],
+      );
+      if (Number(binRows[0]?.count || 0) > 0) {
+        return res.status(400).json({
+          message: "A putaway location is required to accept stock into inventory",
+        });
+      }
     }
 
     if (locationId) {

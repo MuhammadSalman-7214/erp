@@ -4,6 +4,7 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const offlineIdempotency = require("../middleware/offlineIdempotency");
 const {
   supplierBody,
   supplierUpdateBody,
@@ -37,6 +38,7 @@ router.post(
   authmiddleware,
   validateRequest({ body: supplierBody }),
   checkPermission("supplier", "write"),
+  offlineIdempotency,
   createSupplier,
 );
 
@@ -46,6 +48,7 @@ router.put(
   authmiddleware,
   validateRequest({ params: idParam("id"), body: supplierUpdateBody }),
   checkPermission("supplier", "write"),
+  offlineIdempotency,
   editSupplier,
 );
 

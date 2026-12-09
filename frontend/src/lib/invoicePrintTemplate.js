@@ -263,6 +263,7 @@ export const buildInvoicePrintHtml = ({
             ${buildContactLine("Phone", footerPhone)}
             ${buildContactLine("Address", footerAddress)}
           </div>
+          <div class="powered-by">Powered by DevSouq</div>
         </div>
       </div>
     `;
@@ -605,6 +606,13 @@ export const buildInvoicePrintHtml = ({
         flex-wrap: wrap;
         color: ${TEXT_MUTED};
         font-size: 2.3mm;
+      }
+      .powered-by {
+        margin-top: 1.2mm;
+        text-align: left;
+        font-size: 2.1mm;
+        font-weight: 600;
+        color: ${TEXT_MUTED};
       }
       .footer-item {
         display: inline-flex;

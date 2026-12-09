@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
+import { submitOfflineMutation } from "../lib/offlineMutations";
 
 const initialState = {
   warehouses: [],
@@ -43,10 +44,9 @@ export const fetchLocations = createAsyncThunk(
 
 export const createWarehouse = createAsyncThunk(
   "warehouse/createWarehouse",
-  async (payload, { rejectWithValue }) => {
+  async (payload, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.post("warehouse", payload);
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: "warehouse", payload, entityType: "warehouse", entityLabel: `Warehouse: ${payload?.name || "New entry"}` });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to create warehouse",
@@ -57,13 +57,9 @@ export const createWarehouse = createAsyncThunk(
 
 export const createLocation = createAsyncThunk(
   "warehouse/createLocation",
-  async ({ warehouseId, ...body }, { rejectWithValue }) => {
+  async ({ warehouseId, ...body }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.post(
-        `warehouse/${warehouseId}/locations`,
-        body,
-      );
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: `warehouse/${warehouseId}/locations`, payload: body, entityType: "warehouse", entityLabel: `Bin: ${body?.code || body?.name || "New entry"}` });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to create location",
@@ -88,12 +84,9 @@ export const fetchWarehouseAccess = createAsyncThunk(
 
 export const grantWarehouseAccess = createAsyncThunk(
   "warehouse/grantWarehouseAccess",
-  async ({ warehouseId, staffUserId }, { rejectWithValue }) => {
+  async ({ warehouseId, staffUserId }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.post(`warehouse/${warehouseId}/access`, {
-        staffUserId,
-      });
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: `warehouse/${warehouseId}/access`, payload: { staffUserId }, entityType: "warehouse", entityLabel: "Warehouse staff access" });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to grant warehouse access",
@@ -104,12 +97,9 @@ export const grantWarehouseAccess = createAsyncThunk(
 
 export const revokeWarehouseAccess = createAsyncThunk(
   "warehouse/revokeWarehouseAccess",
-  async ({ warehouseId, staffUserId }, { rejectWithValue }) => {
+  async ({ warehouseId, staffUserId }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.delete(
-        `warehouse/${warehouseId}/access/${staffUserId}`,
-      );
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "DELETE", url: `warehouse/${warehouseId}/access/${staffUserId}`, entityType: "warehouse", entityLabel: "Warehouse staff access removal" });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to revoke warehouse access",
@@ -146,11 +136,11 @@ const warehouseSlice = createSlice({
       })
 
       .addCase(createWarehouse.fulfilled, (state, action) => {
-        state.warehouses.push(action.payload.warehouse);
+        if (!action.payload?.offlinePending && action.payload?.warehouse) state.warehouses.push(action.payload.warehouse);
       })
 
       .addCase(createLocation.fulfilled, (state, action) => {
-        state.locations.push(action.payload.location);
+        if (!action.payload?.offlinePending && action.payload?.location) state.locations.push(action.payload.location);
       })
 
       .addCase(fetchWarehouseAccess.pending, (state) => {
@@ -170,6 +160,7 @@ const warehouseSlice = createSlice({
       })
 
       .addCase(revokeWarehouseAccess.fulfilled, (state, action) => {
+        if (action.payload?.offlinePending) return;
         state.access = state.access.filter(
           (a) => String(a.staff_user_id) !== String(action.meta.arg.staffUserId),
         );

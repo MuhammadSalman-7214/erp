@@ -5,11 +5,28 @@ const { getAccessibleWarehouseIds } = require("../libs/warehouseAccess");
 const isFullAccessRole = (role) =>
   ["admin", "super_admin", "manager"].includes(role);
 
+const cleanText = (value, max) => String(value || "").trim().slice(0, max) || null;
+
+// A manager must be a login of this same account (admin, manager or staff).
+const resolveManagerId = async (accountId, managerUserId) => {
+  if (managerUserId === undefined) return undefined;
+  if (managerUserId === null || managerUserId === "") return null;
+  const rows = await query(
+    "SELECT id FROM users WHERE id = ? AND (id = ? OR account_id = ?) LIMIT 1",
+    [managerUserId, accountId, accountId],
+  );
+  return rows[0] ? rows[0].id : false;
+};
+
 module.exports.createWarehouse = async (req, res) => {
   try {
     const accountId = req.user.accountId;
-    const { name, code } = req.body;
+    const { name, code, city, address, managerUserId, is_active } = req.body;
     const normalizedCode = String(code).trim().toUpperCase();
+    const managerId = await resolveManagerId(accountId, managerUserId);
+    if (managerId === false) {
+      return res.status(400).json({ message: "Manager not found in this account" });
+    }
 
     const existing = await query(
       "SELECT id FROM warehouses WHERE user_id = ? AND code = ? LIMIT 1",
@@ -20,8 +37,8 @@ module.exports.createWarehouse = async (req, res) => {
     }
 
     const result = await query(
-      "INSERT INTO warehouses (user_id, name, code, is_default, is_active) VALUES (?, ?, ?, 0, 1)",
-      [accountId, name.trim(), normalizedCode],
+      "INSERT INTO warehouses (user_id, name, code, is_default, is_active, city, address, manager_user_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
+      [accountId, name.trim(), normalizedCode, is_active === false || is_active === 0 ? 0 : 1, cleanText(city, 100), cleanText(address, 1000), managerId ?? null],
     );
 
     await logActivity({
@@ -64,11 +81,144 @@ module.exports.getWarehouses = async (req, res) => {
   }
 };
 
+// GET /warehouse/:warehouseId/detail — everything the warehouse drawer shows.
+module.exports.getWarehouseDetail = async (req, res) => {
+  try {
+    const accountId = req.user.accountId;
+    const { warehouseId } = req.params;
+    const whRows = await query(
+      `SELECT w.id, w.name, w.code, w.city, w.address, w.is_active, w.is_default,
+              w.manager_user_id, mu.name AS managerName
+       FROM warehouses w LEFT JOIN users mu ON mu.id = w.manager_user_id
+       WHERE w.id = ? AND w.user_id = ? LIMIT 1`,
+      [warehouseId, accountId],
+    );
+    const warehouse = whRows[0];
+    if (!warehouse) return res.status(404).json({ message: "Warehouse not found" });
+
+    const areas = await query(
+      "SELECT id, name, location_type FROM warehouse_locations WHERE user_id = ? AND warehouse_id = ? AND parent_location_id IS NULL ORDER BY id ASC",
+      [accountId, warehouseId],
+    );
+    const team = await query(
+      `SELECT u.id, u.name, u.email, u.role
+       FROM user_scope_access usa INNER JOIN users u ON u.id = usa.staff_user_id
+       WHERE usa.user_id = ? AND usa.scope_type = 'warehouse' AND usa.scope_id = ?
+       ORDER BY u.name ASC`,
+      [accountId, warehouseId],
+    );
+    const stock = await query(
+      `SELECT p.id AS productId, p.name,
+              SUM(b.quantity) AS units,
+              SUM(b.quantity * COALESCE(NULLIF(b.cost_price, 0), p.purchasePrice, 0)) AS value
+       FROM inventory_batches b
+       INNER JOIN product_codes pc ON pc.id = b.product_code_id
+       INNER JOIN products p ON p.id = pc.product AND p.user_id = b.user_id
+       WHERE b.user_id = ? AND b.warehouse_id = ? AND b.status = 'AVAILABLE' AND b.quantity > 0
+       GROUP BY p.id, p.name
+       ORDER BY units DESC, p.name ASC`,
+      [accountId, warehouseId],
+    );
+
+    res.status(200).json({
+      success: true,
+      detail: {
+        warehouse: {
+          id: warehouse.id,
+          name: warehouse.name,
+          code: warehouse.code,
+          city: warehouse.city,
+          address: warehouse.address,
+          isActive: warehouse.is_active !== 0,
+          isDefault: Boolean(warehouse.is_default),
+          managerUserId: warehouse.manager_user_id,
+          managerName: warehouse.managerName || null,
+        },
+        areas,
+        team: team.map((member) => ({
+          ...member,
+          isManager:
+            Number(member.id) === Number(warehouse.manager_user_id) ||
+            String(member.role || "").toLowerCase() === "manager",
+        })),
+        stock: stock.map((row) => ({
+          productId: row.productId,
+          name: row.name,
+          units: Number(row.units || 0),
+        })),
+        stockValue: stock.reduce((sum, row) => sum + Number(row.value || 0), 0),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error loading warehouse details", error: error.message });
+  }
+};
+
+// GET /warehouse/summary — per-warehouse stock figures and team for the
+// warehouses list (kept separate so the plain list stays cheap).
+module.exports.getWarehouseSummary = async (req, res) => {
+  try {
+    const accountId = req.user.accountId;
+    let warehouses = await query(
+      `SELECT w.id, w.manager_user_id, mu.name AS managerName
+       FROM warehouses w LEFT JOIN users mu ON mu.id = w.manager_user_id
+       WHERE w.user_id = ?`,
+      [accountId],
+    );
+    if (!isFullAccessRole(req.user.role)) {
+      const accessible = new Set(await getAccessibleWarehouseIds(req.user));
+      warehouses = warehouses.filter((w) => accessible.has(w.id));
+    }
+    const stock = await query(
+      `SELECT b.warehouse_id AS id,
+              COUNT(DISTINCT CASE WHEN b.status = 'AVAILABLE' AND b.quantity > 0 THEN b.product_code_id END) AS skuCount,
+              COALESCE(SUM(CASE WHEN b.status = 'AVAILABLE' THEN b.quantity ELSE 0 END), 0) AS units,
+              COALESCE(SUM(CASE WHEN b.status IN ('RESERVED', 'PICKED') THEN b.quantity ELSE 0 END), 0) AS held,
+              COALESCE(SUM(CASE WHEN b.status = 'AVAILABLE'
+                THEN b.quantity * COALESCE(NULLIF(b.cost_price, 0), p.purchasePrice, 0) ELSE 0 END), 0) AS stockValue
+       FROM inventory_batches b
+       LEFT JOIN product_codes pc ON pc.id = b.product_code_id
+       LEFT JOIN products p ON p.id = pc.product AND p.user_id = b.user_id
+       WHERE b.user_id = ? GROUP BY b.warehouse_id`,
+      [accountId],
+    );
+    const staff = await query(
+      `SELECT scope_id AS id, COUNT(*) AS staffCount FROM user_scope_access
+       WHERE user_id = ? AND scope_type = 'warehouse' GROUP BY scope_id`,
+      [accountId],
+    );
+    const locations = await query(
+      "SELECT warehouse_id AS id, COUNT(*) AS locationCount FROM warehouse_locations WHERE user_id = ? GROUP BY warehouse_id",
+      [accountId],
+    );
+    const by = (rows) => new Map(rows.map((r) => [r.id, r]));
+    const stockBy = by(stock);
+    const staffBy = by(staff);
+    const locBy = by(locations);
+    res.status(200).json({
+      success: true,
+      summary: warehouses.map((w) => ({
+        id: w.id,
+        managerUserId: w.manager_user_id,
+        managerName: w.managerName || null,
+        skuCount: Number(stockBy.get(w.id)?.skuCount || 0),
+        units: Number(stockBy.get(w.id)?.units || 0),
+        held: Number(stockBy.get(w.id)?.held || 0),
+        stockValue: Number(stockBy.get(w.id)?.stockValue || 0),
+        staffCount: Number(staffBy.get(w.id)?.staffCount || 0),
+        locationCount: Number(locBy.get(w.id)?.locationCount || 0),
+      })),
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error loading warehouse summary", error: error.message });
+  }
+};
+
 module.exports.updateWarehouse = async (req, res) => {
   try {
     const accountId = req.user.accountId;
     const { id } = req.params;
-    const { name, code, is_active } = req.body;
+    const { name, code, is_active, city, address, managerUserId } = req.body;
 
     const rows = await query(
       "SELECT * FROM warehouses WHERE id = ? AND user_id = ? LIMIT 1",
@@ -95,9 +245,23 @@ module.exports.updateWarehouse = async (req, res) => {
       }
     }
 
+    const managerId = await resolveManagerId(accountId, managerUserId);
+    if (managerId === false) {
+      return res.status(400).json({ message: "Manager not found in this account" });
+    }
+
     await query(
-      "UPDATE warehouses SET name = ?, code = ?, is_active = ? WHERE id = ? AND user_id = ?",
-      [nextName, nextCode, nextIsActive, id, accountId],
+      "UPDATE warehouses SET name = ?, code = ?, is_active = ?, city = ?, address = ?, manager_user_id = ? WHERE id = ? AND user_id = ?",
+      [
+        nextName,
+        nextCode,
+        nextIsActive,
+        city !== undefined ? cleanText(city, 100) : warehouse.city,
+        address !== undefined ? cleanText(address, 1000) : warehouse.address,
+        managerId !== undefined ? managerId : warehouse.manager_user_id,
+        id,
+        accountId,
+      ],
     );
 
     const updatedRows = await query("SELECT * FROM warehouses WHERE id = ? LIMIT 1", [id]);
@@ -397,5 +561,54 @@ module.exports.removeWarehouseAccess = async (req, res) => {
     res.status(200).json({ success: true, message: "Warehouse access removed" });
   } catch (error) {
     res.status(500).json({ message: "Error removing warehouse access", error: error.message });
+  }
+};
+
+// GET /warehouse/staff — managers and staff of the account with the
+// warehouses each one works in. A manager runs the warehouses they are set
+// as manager of; staff work in the warehouses they were granted. A manager
+// with neither has full access, so they show as covering every warehouse.
+module.exports.getWarehouseStaff = async (req, res) => {
+  try {
+    const accountId = req.user.accountId;
+    const [members, warehouses, grants] = await Promise.all([
+      query(
+        "SELECT id, name, email, role, ProfilePic, isActive, createdAt FROM users WHERE account_id = ? AND role IN ('manager', 'staff') ORDER BY name ASC",
+        [accountId],
+      ),
+      query("SELECT id, name, manager_user_id FROM warehouses WHERE user_id = ? ORDER BY id ASC", [accountId]),
+      query(
+        "SELECT staff_user_id, scope_id FROM user_scope_access WHERE user_id = ? AND scope_type = 'warehouse'",
+        [accountId],
+      ),
+    ]);
+    const nameById = new Map(warehouses.map((w) => [Number(w.id), w.name]));
+    const forMember = (member) => {
+      const ids = new Set();
+      warehouses.forEach((w) => {
+        if (Number(w.manager_user_id) === Number(member.id)) ids.add(Number(w.id));
+      });
+      grants.forEach((g) => {
+        if (Number(g.staff_user_id) === Number(member.id)) ids.add(Number(g.scope_id));
+      });
+      return [...ids].filter((id) => nameById.has(id)).map((id) => ({ id, name: nameById.get(id) }));
+    };
+    res.status(200).json({
+      success: true,
+      warehouses: warehouses.map((w) => ({ id: w.id, name: w.name })),
+      staff: members.map((m) => ({
+        id: m.id,
+        name: m.name,
+        email: m.email,
+        role: m.role,
+        profilePic: m.ProfilePic || null,
+        isActive: m.isActive !== 0,
+        joinedAt: m.createdAt,
+        warehouses: forMember(m),
+        allWarehouses: String(m.role).toLowerCase() === "manager" && forMember(m).length === 0,
+      })),
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Error loading warehouse staff", error: error.message });
   }
 };

@@ -2,8 +2,6 @@ import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import axiosInstance from "../lib/axios";
 import { toast } from "react-hot-toast";
-import { IoMdAdd } from "react-icons/io";
-import { MdDelete } from "react-icons/md";
 import { FormSkeleton } from "../Components/LoadingSkeletons";
 import { uppercasePayload } from "../lib/uppercasePayload";
 import {
@@ -12,6 +10,7 @@ import {
   validateTextInput,
 } from "../lib/formValidation";
 import { Button, Inputfield, SelectDropdown } from "../UI";
+import InvoiceItemsSection from "../Components/InvoiceItemsSection";
 
 function InvoiceEditPage() {
   const { id } = useParams();
@@ -64,20 +63,6 @@ function InvoiceEditPage() {
 
     fetchInvoice();
   }, [id]);
-
-  /* ================= ITEM HANDLERS ================= */
-  const updateItem = (index, field, value) => {
-    const updated = [...items];
-    updated[index][field] =
-      field === "quantity" || field === "unitPrice" ? Number(value) : value;
-    updated[index].total = updated[index].quantity * updated[index].unitPrice;
-    setItems(updated);
-  };
-
-  const removeItem = (index) => setItems(items.filter((_, i) => i !== index));
-
-  const addItem = () =>
-    setItems([...items, { name: "", quantity: 1, unitPrice: 0, total: 0 }]);
 
   /* ================= UPDATE INVOICE ================= */
   const handleUpdate = async () => {
@@ -245,71 +230,7 @@ function InvoiceEditPage() {
             )}
           </div>
 
-          {/* Items */}
-          <div className="mb-6">
-            <div className="flex justify-between items-center">
-              {" "}
-              <h2 className="text-lg font-semibold text-gray-800 mb-3">
-                Items
-              </h2>
-              <Button onClick={addItem} variant="primary">
-                <IoMdAdd /> Add Item
-              </Button>
-            </div>
-
-            <div className="space-y-3 mt-5">
-              {items.map((item, index) => (
-                <div
-                  key={index}
-                  className="relative flex gap-2 items-center bg-gray-50 p-3 rounded-lg"
-                >
-                  <Inputfield
-                    type="text"
-                    value={item.name}
-                    onChange={(e) => updateItem(index, "name", e.target.value)}
-                    placeholder="Item Name"
-                    maxLength={120}
-                  />
-                  <Inputfield
-                    type="number"
-                    value={item.quantity}
-                    onChange={(e) =>
-                      updateItem(index, "quantity", e.target.value)
-                    }
-                    min="1"
-                    step="1"
-                  />
-                  <Inputfield
-                    type="number"
-                    value={item.unitPrice}
-                    onChange={(e) =>
-                      updateItem(index, "unitPrice", e.target.value)
-                    }
-                    min="0"
-                    step="0.01"
-                  />
-                  <span className="col-span-1 text-gray-700 font-semibold">
-                    Rs {item.total.toLocaleString()}
-                  </span>
-
-                  <Button
-                    onClick={() => removeItem(index)}
-                    variant="danger"
-                    className="
-      absolute -top-3 -right-3
-      !text-white
-      bg-red-500
-      w-8 h-8 !p-0
-      
-    "
-                    title="Remove"
-                  >
-                    <MdDelete size={18} />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </div>
+          <InvoiceItemsSection items={items} setItems={setItems} />
 
           {/* Tax, Discount, Payment & Status */}
           <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">

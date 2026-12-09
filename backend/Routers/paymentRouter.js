@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const requireOfflineEnabled = require("../middleware/requireOfflineEnabled");
+const offlineSyncLimits = require("../middleware/offlineSyncLimits");
 const { paymentBody, idParam } = require("../validation/schemas");
 const {
   authmiddleware,
@@ -35,6 +37,19 @@ router.get(
   getCustomerLedger,
 );
 router.get("/", authmiddleware, checkPermission("payment", "read"), getPayments);
+router.post(
+  "/offline-sync",
+  authmiddleware,
+  checkPermission("payment", "write"),
+  requireOfflineEnabled,
+  offlineSyncLimits,
+  validateRequest({ body: paymentBody }),
+  (req, res, next) => {
+    req.isOfflineSync = true;
+    next();
+  },
+  createPayment,
+);
 router.post(
   "/",
   authmiddleware,

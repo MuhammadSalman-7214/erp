@@ -2,6 +2,7 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const offlineIdempotency = require("../middleware/offlineIdempotency");
 const {
   productBody,
   productUpdateBody,
@@ -25,6 +26,7 @@ const {
   getTopProductsByQuantity,
   SearchProduct,
   getProductCodesByProduct,
+  getProductSummary,
   addProductCode,
   updateProductCode,
   deleteProductCode,
@@ -51,6 +53,13 @@ router.get(
   lookupProductCodeByCode,
 );
 router.get(
+  "/:productId/summary",
+  authmiddleware,
+  validateRequest({ params: idParam("productId") }),
+  checkPermission("product", "read"),
+  getProductSummary,
+);
+router.get(
   "/:productId/codes",
   authmiddleware,
   validateRequest({ params: idParam("productId") }),
@@ -69,6 +78,7 @@ router.post(
   authmiddleware,
   validateRequest({ body: productBody }),
   checkPermission("product", "write"),
+  offlineIdempotency,
   Addproduct,
 );
 router.post(
@@ -76,6 +86,7 @@ router.post(
   authmiddleware,
   validateRequest({ params: idParam("productId"), body: productCodeCreateBody }),
   checkPermission("product", "write"),
+  offlineIdempotency,
   addProductCode,
 );
 router.post(
@@ -86,6 +97,7 @@ router.post(
     body: productCodeGenerateBody,
   }),
   checkPermission("product", "write"),
+  offlineIdempotency,
   generateProductCode,
 );
 
@@ -95,6 +107,7 @@ router.put(
   authmiddleware,
   validateRequest({ params: idParam("id"), body: productUpdateBody }),
   checkPermission("product", "write"),
+  offlineIdempotency,
   EditProduct,
 );
 router.put(
@@ -102,6 +115,7 @@ router.put(
   authmiddleware,
   validateRequest({ params: idParam("codeId"), body: productCodeUpdateBody }),
   checkPermission("product", "write"),
+  offlineIdempotency,
   updateProductCode,
 );
 

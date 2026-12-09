@@ -9,6 +9,8 @@ const {
   getTodayBusinessInsight,
   getBusinessInsightsHistory,
   markTodayBusinessInsightSeen,
+  askBusiness,
+  getAskSuggestions,
 } = require("../controllers/dashboardController");
 
 router.get(
@@ -19,6 +21,8 @@ router.get(
 );
 router.get("/insights/today", authmiddleware, getTodayBusinessInsight);
 router.get("/insights/history", authmiddleware, getBusinessInsightsHistory);
+router.get("/ask/suggestions", authmiddleware, checkPermission("dashboard", "read"), getAskSuggestions);
+router.post("/ask", authmiddleware, checkPermission("dashboard", "read"), askBusiness);
 router.post("/insights/seen", authmiddleware, markTodayBusinessInsightSeen);
 
 module.exports = router;

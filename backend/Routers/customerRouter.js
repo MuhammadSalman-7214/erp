@@ -1,6 +1,9 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const offlineIdempotency = require("../middleware/offlineIdempotency");
+const requireOfflineEnabled = require("../middleware/requireOfflineEnabled");
+const offlineSyncLimits = require("../middleware/offlineSyncLimits");
 const {
   customerBody,
   customerUpdateBody,
@@ -48,6 +51,9 @@ router.post(
   "/",
   authmiddleware,
   validateRequest({ body: customerBody }),
+  (req, res, next) => req.body?.offlineCreatedAt
+    ? requireOfflineEnabled(req, res, () => offlineSyncLimits(req, res, next))
+    : next(),
   adminmiddleware,
   createCustomer,
 );
@@ -56,6 +62,7 @@ router.put(
   authmiddleware,
   validateRequest({ params: idParam("id"), body: customerUpdateBody }),
   adminmiddleware,
+  offlineIdempotency,
   editCustomer,
 );
 router.post(

@@ -1,13 +1,14 @@
 const express = require("express");
 const router = express.Router();
-const { authmiddleware } = require("../middleware/Authmiddleware");
+const { authmiddleware, checkPermission } = require("../middleware/Authmiddleware");
 const validateRequest = require("../middleware/validateRequest");
-const { inventoryBody, idParam } = require("../validation/schemas");
+const { inventoryBody, inventoryAdjustBody, idParam } = require("../validation/schemas");
 const {
   addOrUpdateInventory,
   getAllInventory,
   getInventoryByProduct,
   deleteInventory,
+  adjustProductStock,
 } = require("../controller/inventorycontroller.js");
 
 router.post(
@@ -15,6 +16,13 @@ router.post(
   authmiddleware,
   validateRequest({ body: inventoryBody }),
   addOrUpdateInventory,
+);
+router.post(
+  "/adjust",
+  authmiddleware,
+  checkPermission("product", "write"),
+  validateRequest({ body: inventoryAdjustBody }),
+  adjustProductStock,
 );
 router.get("/inventory", authmiddleware, getAllInventory);
 router.get(

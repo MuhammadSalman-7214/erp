@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
 import toast from "react-hot-toast";
 import { uppercasePayload } from "../lib/uppercasePayload";
+import { submitOfflineMutation } from "../lib/offlineMutations";
 
 const initialState = {
   getallSupplier: null,
@@ -18,7 +19,7 @@ const initialState = {
 
 export const CreateSupplier = createAsyncThunk(
   "supplier/createsupplier",
-  async (Supplier, { rejectWithValue }) => {
+  async (Supplier, { rejectWithValue, getState }) => {
     try {
       const normalizedSupplier = uppercasePayload({
         vendorCode: Supplier.vendorCode,
@@ -28,8 +29,7 @@ export const CreateSupplier = createAsyncThunk(
         paymentTerms: Supplier.paymentTerms,
         productsSupplied: Supplier.productsSupplied || [],
       });
-      const response = await axiosInstance.post("supplier", normalizedSupplier);
-      return response.data;
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: "supplier", payload: normalizedSupplier, entityType: "supplier", entityLabel: `Supplier: ${normalizedSupplier.name || "New entry"}`, offlineAllowed: !Number(normalizedSupplier.openingBalance) });
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "supplier creation failed",
@@ -41,7 +41,7 @@ export const CreateSupplier = createAsyncThunk(
 export const gettingallSupplier = createAsyncThunk(
   "supplier/getallsupplier",
   async (
-    { page = 1, pageSize = 5, sortDir = "asc" } = {},
+    { page = 1, pageSize = 1000, sortDir = "asc" } = {},
     { rejectWithValue },
   ) => {
     try {
@@ -95,14 +95,10 @@ export const SearchSupplier = createAsyncThunk(
 
 export const EditSupplier = createAsyncThunk(
   "supplier/updatesupplier",
-  async ({ supplierId, updatedData }, { rejectWithValue }) => {
+  async ({ supplierId, updatedData }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.put(
-        `supplier/${supplierId}`,
-        uppercasePayload(updatedData),
-        { withCredentials: true },
-      );
-      return response.data;
+      const payload = uppercasePayload(updatedData);
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "PUT", url: `supplier/${supplierId}`, payload, entityType: "supplier", entityLabel: `Supplier: ${updatedData?.name || "Update"}`, offlineAllowed: !Object.prototype.hasOwnProperty.call(payload, "openingBalance") });
     } catch (error) {
       const errorMessage =
         error.response?.data?.message ||
@@ -125,6 +121,7 @@ const supplierSlice = createSlice({
       })
       .addCase(CreateSupplier.fulfilled, (state, action) => {
         state.isSupplieradd = false;
+        if (action.payload?.offlinePending) return;
         const newVendor = action.payload?.vendor;
         if (!newVendor) return;
         if (!Array.isArray(state.getallSupplier)) {
@@ -175,6 +172,7 @@ const supplierSlice = createSlice({
 
       .addCase(SearchSupplier.rejected, (state, action) => {})
       .addCase(EditSupplier.fulfilled, (state, action) => {
+        if (action.payload?.offlinePending) return;
         state.editedsupplier = action.payload.vendor;
         const index = state.getallSupplier.findIndex(
           (s) => s.id === action.payload.vendor.id,

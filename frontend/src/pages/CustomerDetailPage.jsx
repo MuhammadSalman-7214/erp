@@ -730,6 +730,8 @@ function CustomerDetailPage() {
       pdf.text(`Address: ${footerAddress}`, pageWidth - marginX, footerY, {
         align: "right",
       });
+      pdf.setFontSize(6.5);
+      pdf.text("Powered by DevSouq", marginX, footerY + 4, { align: "left" });
 
       pdf.save(fileName);
     } catch (error) {
@@ -1711,7 +1713,7 @@ function CustomerDetailPage() {
                 inputMode="decimal"
               />
               {errors.manualAmount && (
-                <p className="mt-1 text-sm text-red-500">
+                <p className="souq-field-error">
                   {errors.manualAmount}
                 </p>
               )}
@@ -1751,7 +1753,7 @@ function CustomerDetailPage() {
                 maxLength={240}
               />
               {errors.manualDescription && (
-                <p className="mt-1 text-sm text-red-500">
+                <p className="souq-field-error">
                   {errors.manualDescription}
                 </p>
               )}

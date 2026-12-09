@@ -110,7 +110,7 @@ module.exports.getCategory = async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "desc" ? "DESC" : "ASC";
@@ -154,10 +154,18 @@ module.exports.getCategory = async (req, res) => {
           "SELECT COUNT(*) AS count FROM products WHERE Category = ? AND user_id = ?",
           [category.id, userId],
         );
+        const stock = await query(
+          `SELECT COALESCE(SUM(pc.quantity), 0) AS qty
+           FROM product_codes pc
+           JOIN products p ON p.id = pc.product
+           WHERE p.Category = ? AND p.user_id = ?`,
+          [category.id, userId],
+        );
 
         return {
           ...category,
           productCount: count[0]?.count || 0,
+          stockQuantity: Number(stock[0]?.qty || 0),
         };
       }),
     );

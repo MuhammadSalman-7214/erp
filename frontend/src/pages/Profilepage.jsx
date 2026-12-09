@@ -30,8 +30,8 @@ function ProfilePage() {
 
       try {
         const response = await dispatch(updateProfile(base64Image)).unwrap();
-        toast.success("Profile updated successfully");
-        setImage(response?.updatedUser?.ProfilePic);
+        toast.success(response?.offlinePending ? "Saved on this device; waiting to sync" : "Profile updated successfully");
+        if (!response?.offlinePending) setImage(response?.ProfilePic);
       } catch (error) {
         console.error("Error uploading image:", error);
         toast.error(error || "Failed to upload image. Please try again.");

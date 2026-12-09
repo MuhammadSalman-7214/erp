@@ -6,7 +6,7 @@ module.exports = {
         (warning) =>
           warning.module &&
           warning.module.resource &&
-          warning.module.resource.includes("@zxing/browser"),
+          warning.module.resource.replace(/\\/g, "/").includes("@zxing/browser"),
       ];
 
       return webpackConfig;

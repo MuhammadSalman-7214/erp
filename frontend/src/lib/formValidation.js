@@ -96,7 +96,7 @@ export const validateEmailInput = (value) => {
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailPattern.test(normalized)) {
-    return buildResult(false, "Invalid email");
+    return buildResult(false, "Email must be a valid email address");
   }
 
   if (normalized.length > 254) {
@@ -150,12 +150,12 @@ export const validatePhoneInput = (value, { required = true } = {}) => {
   }
 
   if (!/^[0-9+()\-\s]+$/.test(normalized)) {
-    return buildResult(false, "Phone can contain only digits and + - ( )");
+    return buildResult(false, "Phone must contain only digits and + - ( )");
   }
 
   const digitCount = normalized.replace(/\D/g, "").length;
   if (digitCount < 7) {
-    return buildResult(false, "Phone number looks too short");
+    return buildResult(false, "Phone must have at least 7 digits");
   }
 
   return buildResult(true, "", normalized);

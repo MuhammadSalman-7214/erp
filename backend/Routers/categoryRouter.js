@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const offlineIdempotency = require("../middleware/offlineIdempotency");
 const {
   categoryBody,
   categoryUpdateBody,
@@ -29,6 +30,7 @@ router.post(
   authmiddleware,
   validateRequest({ body: categoryBody }),
   checkRole("admin", "manager"),
+  offlineIdempotency,
   createCategory,
 );
 
@@ -38,6 +40,7 @@ router.put(
   authmiddleware,
   validateRequest({ params: idParam("CategoryId"), body: categoryUpdateBody }),
   checkRole("admin", "manager"),
+  offlineIdempotency,
   updateCategory,
 );
 

@@ -705,7 +705,7 @@ function SupplierDetailPage() {
                 inputMode="decimal"
               />
               {errors.manualAmount && (
-                <p className="mt-1 text-sm text-red-500">
+                <p className="souq-field-error">
                   {errors.manualAmount}
                 </p>
               )}
@@ -746,7 +746,7 @@ function SupplierDetailPage() {
                 maxLength={240}
               />
               {errors.manualDescription && (
-                <p className="mt-1 text-sm text-red-500">
+                <p className="souq-field-error">
                   {errors.manualDescription}
                 </p>
               )}

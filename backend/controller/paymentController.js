@@ -1,4 +1,6 @@
 const query = require("../libs/dbQuery.js");
+const { withTransaction } = require("../libs/transaction.js");
+const { buildRequestHash } = require("../libs/offlineRequestHash.js");
 
 const normalizeText = (value = "") => String(value).trim().toLowerCase();
 
@@ -15,7 +17,7 @@ const customerSnapshotFromDoc = (customerDoc) => ({
   name: customerDoc?.name || "Customer",
 });
 
-const createPayment = async (req, res) => {
+const createPaymentRecord = async (req, res) => {
   try {
     const {
       type,
@@ -29,8 +31,28 @@ const createPayment = async (req, res) => {
       paidAt,
       description,
       notes,
+      temporaryNumber,
+      deviceId,
+      referenceNumber,
     } = req.body;
     const userId = req.user.accountId;
+
+    if (req.isOfflineSync) {
+      const offlineCreatedAt = new Date(req.body?.offlineCreatedAt || 0);
+      if (!Number.isFinite(offlineCreatedAt.getTime()) || offlineCreatedAt > new Date(Date.now() + 5 * 60 * 1000) || offlineCreatedAt < new Date(Date.now() - 72 * 60 * 60 * 1000)) {
+        return res.status(400).json({ success: false, code: "OFFLINE_LIMIT_EXPIRED", message: "This payment is outside the allowed 72-hour offline period." });
+      }
+      const methodName = String(method || "").toLowerCase().replace(/[ _-]/g, "");
+      if (partyType !== "customer" || type !== "received" || invoice) {
+        return res.status(400).json({ success: false, code: "OFFLINE_PAYMENT_NOT_ALLOWED", message: "Only customer cash payments can be saved offline." });
+      }
+      if (!(["cash", "banktransfer"].includes(methodName))) {
+        return res.status(400).json({ success: false, code: "OFFLINE_PAYMENT_METHOD_NOT_ALLOWED", message: "Only cash or bank transfer payments can be saved offline." });
+      }
+      if (methodName === "banktransfer" && !String(referenceNumber || description || notes || "").trim()) {
+        return res.status(400).json({ success: false, code: "PAYMENT_REFERENCE_REQUIRED", message: "Enter the bank transfer reference before syncing this payment." });
+      }
+    }
 
     if (!type || amount === undefined || !partyType) {
       return res
@@ -151,7 +173,7 @@ const createPayment = async (req, res) => {
 
     try {
       paymentInsert = await query(
-        "INSERT INTO payments (user_id, type, amount, method, invoice, invoiceType, partyType, customerId, customer_code, customer_name, vendor, paidAt, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO payments (user_id, type, amount, method, invoice, invoiceType, partyType, customerId, customer_code, customer_name, vendor, paidAt, notes, source, temporaryNumber, deviceId, reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           userId,
           type,
@@ -166,8 +188,18 @@ const createPayment = async (req, res) => {
           resolvedVendor || null,
           paidAt || new Date(),
           resolvedDescription,
+          req.isOfflineSync ? "offline" : "online",
+          req.isOfflineSync ? temporaryNumber || null : null,
+          req.isOfflineSync ? deviceId || null : null,
+          String(req.body?.reference || "").trim().slice(0, 100) || null,
         ],
       );
+      if (req.isOfflineSync) {
+        await query(
+          "INSERT INTO activity_logs (user_id, userId, action, entity, entityId, ipAddress) VALUES (?, ?, ?, ?, ?, ?)",
+          [userId, req.user.userId, "offline payment synced", "payment", paymentInsert.insertId, req.ip || ""],
+        );
+      }
     } catch (err) {
       return res.status(500).json({
         success: false,
@@ -236,7 +268,7 @@ const getPayments = async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "desc" ? "DESC" : "ASC";
@@ -895,6 +927,75 @@ const getCustomerLedger = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+const createPayment = async (req, res) => {
+  const requestId = String(req.get("Idempotency-Key") || "").trim();
+  if (requestId && !/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) {
+    return res.status(400).json({ success: false, message: "Invalid idempotency key." });
+  }
+  const operationHash = requestId ? buildRequestHash(req.method, req.originalUrl, req.body || {}) : null;
+  const originalStatus = res.status.bind(res);
+  const originalJson = res.json.bind(res);
+
+  try {
+    const outcome = await withTransaction(async (txQuery) => {
+      if (requestId) {
+        try {
+          await txQuery(
+            "INSERT INTO offline_idempotency_requests (account_id, request_id, operation_hash) VALUES (?, ?, ?)",
+            [req.user.accountId, requestId, operationHash],
+          );
+        } catch (error) {
+          if (error?.errno !== 1062) throw error;
+          const rows = await txQuery(
+            "SELECT operation_hash, response_status, response_body FROM offline_idempotency_requests WHERE account_id = ? AND request_id = ? LIMIT 1 FOR UPDATE",
+            [req.user.accountId, requestId],
+          );
+          const saved = rows[0];
+          if (!saved || saved.operation_hash !== operationHash) {
+            return { status: 409, body: { success: false, message: "This idempotency key belongs to a different payment." } };
+          }
+          if (saved.response_status == null || !saved.response_body) {
+            return { status: 409, body: { success: false, message: "This payment is already syncing. Retry shortly." } };
+          }
+          return { status: saved.response_status, body: typeof saved.response_body === "string" ? JSON.parse(saved.response_body) : saved.response_body };
+        }
+      }
+
+      const captured = { status: 200, body: null };
+      res.status = (status) => { captured.status = status; return res; };
+      res.json = (body) => { captured.body = body; return res; };
+      try {
+        await createPaymentRecord(req, res);
+      } finally {
+        res.status = originalStatus;
+        res.json = originalJson;
+      }
+      if (captured.status >= 400) {
+        captured.body = {
+          ...(captured.body || {}),
+          code: captured.body?.code || "PAYMENT_REJECTED",
+          retryable: captured.status === 429 || captured.status >= 500,
+        };
+        const error = new Error("Payment transaction rejected.");
+        error.offlineResponse = captured;
+        throw error;
+      }
+      if (requestId) {
+        await txQuery(
+          "UPDATE offline_idempotency_requests SET response_status = ?, response_body = ? WHERE account_id = ? AND request_id = ?",
+          [captured.status, JSON.stringify(captured.body), req.user.accountId, requestId],
+        );
+      }
+      return captured;
+    });
+    return originalStatus(outcome.status).json(outcome.body);
+  } catch (error) {
+    if (error.offlineResponse) return originalStatus(error.offlineResponse.status).json(error.offlineResponse.body);
+    console.error("Atomic payment transaction failed:", error);
+    return originalStatus(500).json({ success: false, message: "Error recording payment", error: error.message || error });
   }
 };
 

@@ -1,5 +1,6 @@
 const query = require("../libs/dbQuery.js");
 const { getNextInvoiceNumber } = require("../libs/invoiceNumber");
+const { percentChange, monthBounds, openingBalanceThisMonth } = require("../services/kpiDelta");
 
 /**
  * Utility: Calculate invoice totals
@@ -221,27 +222,89 @@ module.exports.createInvoice = async (req, res) => {
   }
 };
 
+// Headline figures for the Invoices page, with month-over-month change.
+// Outstanding amounts are invoiced minus paid on live (non-cancelled) invoices.
+async function buildInvoiceSummary(userId) {
+  const rows = await query(
+    "SELECT id, invoiceType, totalAmount, status, createdAt FROM invoices WHERE user_id = ?",
+    [userId],
+  );
+  const live = rows.filter((r) => String(r.status || "").toLowerCase() !== "cancelled");
+  const pays = await query(
+    "SELECT invoice, amount, paidAt FROM payments WHERE user_id = ? AND invoice IS NOT NULL",
+    [userId],
+  );
+  const liveIds = new Set(live.map((r) => Number(r.id)));
+  const typeOf = new Map(live.map((r) => [Number(r.id), String(r.invoiceType || "").toLowerCase()]));
+  const livePays = pays.filter((p) => liveIds.has(Number(p.invoice)));
+  const { thisMonthStart, lastMonthStart } = monthBounds();
+  const inWindow = (r, from, to) => {
+    const ms = new Date(r.createdAt || 0).getTime();
+    return ms >= from.getTime() && (!to || ms < to.getTime());
+  };
+  const sum = (list, key = "totalAmount") => list.reduce((t, r) => t + (Number(r[key]) || 0), 0);
+  const side = (kind) => {
+    const invoices = live.filter((r) => (kind === "purchase" ? typeOf.get(Number(r.id)).includes("purchase") : !typeOf.get(Number(r.id)).includes("purchase")));
+    const ids = new Set(invoices.map((r) => Number(r.id)));
+    const settlements = livePays.filter((p) => ids.has(Number(p.invoice)));
+    const paidFor = new Map();
+    settlements.forEach((p) => paidFor.set(Number(p.invoice), (paidFor.get(Number(p.invoice)) || 0) + (Number(p.amount) || 0)));
+    // A "paid" invoice is settled even if no ledger row exists for it.
+    const current = invoices.reduce((t, r) => {
+      if (String(r.status || "").toLowerCase() === "paid") return t;
+      return t + Math.max((Number(r.totalAmount) || 0) - (paidFor.get(Number(r.id)) || 0), 0);
+    }, 0);
+    const before = openingBalanceThisMonth({ current, invoices, settlements, since: thisMonthStart });
+    return { current, delta: percentChange(current, before) };
+  };
+  const vendors = side("purchase");
+  const customers = side("sale");
+  const totalAmount = sum(live);
+  return {
+    totalInvoices: rows.length,
+    invoicedAmount: totalAmount,
+    toPayVendors: vendors.current,
+    toReceiveCustomers: customers.current,
+    deltas: {
+      totalInvoices: percentChange(
+        rows.filter((r) => inWindow(r, thisMonthStart)).length,
+        rows.filter((r) => inWindow(r, lastMonthStart, thisMonthStart)).length,
+      ),
+      invoicedAmount: percentChange(
+        sum(live.filter((r) => inWindow(r, thisMonthStart))),
+        sum(live.filter((r) => inWindow(r, lastMonthStart, thisMonthStart))),
+      ),
+      toPayVendors: vendors.delta,
+      toReceiveCustomers: customers.delta,
+    },
+  };
+}
+
 module.exports.getAllInvoices = async (req, res) => {
   try {
     const userId = req.user.accountId;
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "desc" ? "DESC" : "ASC";
+    const statusFilter = String(req.query.status || "").trim().toLowerCase();
+    const statusSql = statusFilter && statusFilter !== "all" ? " AND LOWER(COALESCE(status, '')) = ?" : "";
+    const statusArgs = statusSql ? [statusFilter] : [];
 
     let invoices;
     let countRows;
     try {
       [invoices, countRows] = await Promise.all([
         query(
-          `SELECT * FROM invoices WHERE user_id = ? ORDER BY createdAt ${sortDir} LIMIT ? OFFSET ?`,
-          [userId, pageSize, offset],
+          `SELECT * FROM invoices WHERE user_id = ?${statusSql} ORDER BY createdAt ${sortDir} LIMIT ? OFFSET ?`,
+          [userId, ...statusArgs, pageSize, offset],
         ),
-        query("SELECT COUNT(*) as count FROM invoices WHERE user_id = ?", [
+        query(`SELECT COUNT(*) as count FROM invoices WHERE user_id = ?${statusSql}`, [
           userId,
+          ...statusArgs,
         ]),
       ]);
     } catch (err) {
@@ -250,6 +313,16 @@ module.exports.getAllInvoices = async (req, res) => {
         message: "Database error",
         error: err,
       });
+    }
+
+    // Paid amount per invoice on this page, from the payments ledger.
+    const paidByInvoice = new Map();
+    if (invoices.length) {
+      const paidRows = await query(
+        `SELECT invoice, COALESCE(SUM(amount), 0) AS paid FROM payments WHERE user_id = ? AND invoice IN (${invoices.map(() => "?").join(",")}) GROUP BY invoice`,
+        [userId, ...invoices.map((inv) => inv.id)],
+      );
+      paidRows.forEach((row) => paidByInvoice.set(Number(row.invoice), Number(row.paid) || 0));
     }
 
     const invoicesWithDetails = await Promise.all(
@@ -293,8 +366,13 @@ module.exports.getAllInvoices = async (req, res) => {
           });
         }
 
+        const paidAmount = inv.status === "paid"
+          ? Math.max(paidByInvoice.get(Number(inv.id)) || 0, Number(inv.totalAmount) || 0)
+          : paidByInvoice.get(Number(inv.id)) || 0;
         return {
           ...inv,
+          paidAmount,
+          dueAmount: Math.max((Number(inv.totalAmount) || 0) - paidAmount, 0),
           customer: {
             code: inv.customer_code || "",
             name: inv.customer_name || "",
@@ -309,10 +387,17 @@ module.exports.getAllInvoices = async (req, res) => {
     );
     const totalItems = countRows[0]?.count || 0;
     const totalPages = Math.max(Math.ceil(totalItems / pageSize), 1);
+    let summary = null;
+    try {
+      summary = await buildInvoiceSummary(userId);
+    } catch (err) {
+      console.error("[invoicecontroller] summary failed:", err.message);
+    }
     res.status(200).json({
       success: true,
       count: invoicesWithDetails.length,
       data: invoicesWithDetails,
+      summary,
       pagination: { page, pageSize, totalItems, totalPages },
     });
   } catch (error) {

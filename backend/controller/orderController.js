@@ -11,9 +11,12 @@ const isLockedOrderStatus = (status = "") => {
   return normalized === "shipped" || normalized === "delivered";
 };
 
+const isCancelledOrder = (order) =>
+  Boolean(Number(order?.cancelled)) || String(order?.status || "").trim().toLowerCase() === "cancelled";
+
 const createOrder = async (req, res) => {
   try {
-    const { Product, products, status, supplier, vendor } = req.body;
+    const { Product, products, status, supplier, vendor, orderDate, note } = req.body;
     const userId = req.user.accountId;
     if (!status) return res.status(400).json({ message: "Status is required" });
     const incomingProducts = Array.isArray(products) ? products : null;
@@ -129,7 +132,7 @@ const createOrder = async (req, res) => {
     let orderInsert;
     try {
       orderInsert = await query(
-        "INSERT INTO orders (user_id, user, vendor, supplier, totalAmount, status, stockInRecorded) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO orders (user_id, user, vendor, supplier, totalAmount, status, stockInRecorded, orderDate, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           userId,
           userId,
@@ -138,6 +141,11 @@ const createOrder = async (req, res) => {
           totalOrderAmount,
           status,
           false,
+          (() => {
+            const parsed = orderDate ? new Date(orderDate) : null;
+            return parsed && Number.isFinite(parsed.getTime()) ? parsed : null;
+          })(),
+          String(note || "").trim().slice(0, 2000) || null,
         ],
       );
     } catch (err) {
@@ -376,7 +384,17 @@ const hydrateOrderRows = async (orders, userId) => {
       let items = [];
       let userDoc = null;
       let vendorDoc = null;
+      let invoiceNumber = null;
+      let receivedQuantity = 0;
       try {
+        const receivedRows = await query(
+          `SELECT COALESCE(SUM(gl.received_qty), 0) AS received
+           FROM goods_receipt_lines gl
+           JOIN goods_receipts gr ON gr.id = gl.receipt_id
+           WHERE gr.order_id = ? AND gl.user_id = ? AND gl.condition_status = 'ACCEPTED'`,
+          [order.id, userId],
+        );
+        receivedQuantity = Number(receivedRows[0]?.received || 0);
         items = await query(
           "SELECT oi.*, p.name, p.description, p.company, p.brand, pc.code, pc.variantName FROM order_items oi LEFT JOIN products p ON p.id = oi.product LEFT JOIN product_codes pc ON pc.id = oi.productCode WHERE oi.order_id = ? AND oi.user_id = ?",
           [order.id, userId],
@@ -388,10 +406,17 @@ const hydrateOrderRows = async (orders, userId) => {
         userDoc = userRows[0] || null;
         if (order.vendor) {
           const vendorRows = await query(
-            "SELECT id, name FROM vendors WHERE id = ? AND user_id = ? LIMIT 1",
+            "SELECT id, name, contact_phone FROM vendors WHERE id = ? AND user_id = ? LIMIT 1",
             [order.vendor, userId],
           );
           vendorDoc = vendorRows[0] || null;
+        }
+        if (order.invoice) {
+          const invoiceRows = await query(
+            "SELECT invoiceNumber FROM invoices WHERE id = ? AND user_id = ? LIMIT 1",
+            [order.invoice, userId],
+          );
+          invoiceNumber = invoiceRows[0]?.invoiceNumber || null;
         }
       } catch (err) {
         return {
@@ -425,7 +450,11 @@ const hydrateOrderRows = async (orders, userId) => {
         Product: products[0] || null,
         products,
         user: userDoc,
-        vendor: vendorDoc,
+        vendor: vendorDoc ? { ...vendorDoc, phone: vendorDoc.contact_phone || "" } : null,
+        invoiceNumber,
+        cancelled: isCancelledOrder(order),
+        orderedQuantity: products.reduce((sum, p) => sum + Number(p.quantity || 0), 0),
+        receivedQuantity,
       };
     }),
   );
@@ -440,7 +469,7 @@ const getOrder = async (req, res) => {
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const pageSize = Math.min(
       Math.max(parseInt(req.query.pageSize, 10) || 5, 1),
-      100,
+      1000,
     );
     const offset = (page - 1) * pageSize;
     const sortDir = req.query.sortDir === "desc" ? "DESC" : "ASC";
@@ -525,8 +554,29 @@ const updatestatusOrder = async (req, res) => {
       });
     }
 
+    if (isCancelledOrder(existingOrder)) {
+      return res.status(400).json({
+        success: false,
+        message: "A cancelled purchase order cannot be changed.",
+      });
+    }
+
     const previousStatus = existingOrder.status;
     const nextStatus = updates.status || previousStatus;
+
+    if (String(nextStatus).trim().toLowerCase() === "cancelled") {
+      // Cancelling is only safe while nothing has physically arrived.
+      const receiptRows = await query(
+        "SELECT id FROM goods_receipts WHERE order_id = ? AND user_id = ? LIMIT 1",
+        [OrderId, userId],
+      );
+      if (receiptRows.length) {
+        return res.status(400).json({
+          success: false,
+          message: "This order already has a goods receipt, so it can't be cancelled.",
+        });
+      }
+    }
 
     if (nextStatus === "delivered" && previousStatus !== "delivered") {
       // Once a goods receipt has been started against this order, it's
@@ -547,8 +597,10 @@ const updatestatusOrder = async (req, res) => {
     }
 
     try {
-      await query("UPDATE orders SET status = ? WHERE id = ? AND user_id = ?", [
-        nextStatus,
+      const cancelling = String(nextStatus).trim().toLowerCase() === "cancelled";
+      await query("UPDATE orders SET status = ?, cancelled = ? WHERE id = ? AND user_id = ?", [
+        cancelling ? "cancelled" : nextStatus,
+        cancelling ? 1 : 0,
         OrderId,
         userId,
       ]);

@@ -1,5 +1,7 @@
 const query = require("../libs/dbQuery");
 const { buildAllTimeBusinessStats } = require("../services/analyticsService");
+const { answerQuestion, SUGGESTIONS } = require("../services/businessQa");
+const { percentChange, monthBounds, openingBalanceThisMonth } = require("../services/kpiDelta");
 const {
   findInsightByUserAndDate,
   findInsightsForUser,
@@ -595,6 +597,42 @@ const getDashboardSummary = async (req, res) => {
       });
     }
 
+    // Stock health + best sellers for the dashboard. Non-fatal: the rest of the
+    // dashboard still renders if either query fails.
+    let stockSummary = { totalUnits: 0, ok: 0, low: 0, out: 0 };
+    let topSelling = { units: [], revenue: [] };
+    try {
+      const stockRows = await query(
+        "SELECT p.id, p.reorderLevel, COALESCE(SUM(pc.quantity), 0) AS qty FROM products p LEFT JOIN product_codes pc ON pc.product = p.id AND pc.user_id = p.user_id WHERE p.user_id = ? GROUP BY p.id, p.reorderLevel",
+        [userId],
+      );
+      stockSummary = stockRows.reduce(
+        (acc, row) => {
+          const qty = Number(row.qty) || 0;
+          acc.totalUnits += Math.max(qty, 0);
+          if (qty <= 0) acc.out += 1;
+          else if (qty < (row.reorderLevel ?? lowStockThreshold)) acc.low += 1;
+          else acc.ok += 1;
+          return acc;
+        },
+        { totalUnits: 0, ok: 0, low: 0, out: 0 },
+      );
+
+      const topSql = (orderBy) =>
+        "SELECT si.product AS id, p.name, p.company, SUM(si.quantity) AS units, SUM(si.quantity * si.price) AS revenue " +
+        "FROM sale_items si JOIN sales s ON s.id = si.sale_id AND s.user_id = si.user_id " +
+        "LEFT JOIN products p ON p.id = si.product " +
+        "WHERE si.user_id = ? AND LOWER(COALESCE(s.status, '')) <> 'cancelled' " +
+        "GROUP BY si.product, p.name, p.company ORDER BY " + orderBy + " DESC LIMIT 4";
+      const [byUnits, byRevenue] = await Promise.all([
+        query(topSql("units"), [userId]),
+        query(topSql("revenue"), [userId]),
+      ]);
+      topSelling = { units: byUnits, revenue: byRevenue };
+    } catch (err) {
+      console.error("[dashboardController] stock/top-selling failed:", err.message);
+    }
+
     lowStockProducts = lowStockProducts.map((pc) => ({
       ...pc,
       product: pc.product ? { id: pc.product, name: pc.product_name } : null,
@@ -609,6 +647,54 @@ const getDashboardSummary = async (req, res) => {
     });
 
     const cashBankBalance = todaysReceivedPayments - todaysPaidPayments;
+
+    // "vs last month" chips. Profit compares calendar months; receivable and
+    // payable compare today's balance with the balance at the start of this
+    // month. Bank balance is a same-day figure, so it gets no delta.
+    let deltas = { profit: null, receivable: null, payable: null };
+    try {
+      const { thisMonthStart, lastMonthStart } = monthBounds(now);
+      const profitRows = await query(
+        `SELECT
+           COALESCE(SUM(CASE WHEN s.createdAt >= ? THEN s.totalAmount - IFNULL(costs.cost, 0) END), 0) AS thisMonth,
+           COALESCE(SUM(CASE WHEN s.createdAt >= ? AND s.createdAt < ? THEN s.totalAmount - IFNULL(costs.cost, 0) END), 0) AS lastMonth
+         FROM sales s
+         LEFT JOIN (
+           SELECT si.sale_id, SUM(si.quantity * COALESCE(p.purchasePrice, p.Price, 0)) AS cost
+           FROM sale_items si
+           LEFT JOIN products p ON p.id = si.product AND p.user_id = si.user_id
+           WHERE si.user_id = ?
+           GROUP BY si.sale_id
+         ) costs ON costs.sale_id = s.id
+         WHERE s.user_id = ? AND LOWER(COALESCE(s.status, '')) = 'completed'`,
+        [thisMonthStart, lastMonthStart, thisMonthStart, userId, userId],
+      );
+      const isPaymentOf = (partyType, type) => (p) =>
+        String(p.partyType || "").toLowerCase() === partyType && String(p.type || "").toLowerCase() === type;
+      deltas = {
+        profit: percentChange(profitRows?.[0]?.thisMonth, profitRows?.[0]?.lastMonth),
+        receivable: percentChange(
+          totalReceivable,
+          openingBalanceThisMonth({
+            current: totalReceivable,
+            invoices: salesInvoices,
+            settlements: payments.filter(isPaymentOf("customer", "received")),
+            since: thisMonthStart,
+          }),
+        ),
+        payable: percentChange(
+          totalPayable,
+          openingBalanceThisMonth({
+            current: totalPayable,
+            invoices: purchaseInvoices,
+            settlements: payments.filter(isPaymentOf("vendor", "paid")),
+            since: thisMonthStart,
+          }),
+        ),
+      };
+    } catch (err) {
+      console.error("[dashboardController] kpi deltas failed:", err.message);
+    }
 
     res.status(200).json({
       success: true,
@@ -626,10 +712,13 @@ const getDashboardSummary = async (req, res) => {
         todaysReceivedPayments,
         todaysPaidPayments,
         weeklySummary,
+        deltas,
       },
       overdueInvoices,
       recentInvoices,
       lowStockProducts,
+      stockSummary,
+      topSelling,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -716,7 +805,22 @@ const markTodayBusinessInsightSeen = async (req, res) => {
   }
 };
 
+// POST /dashboard/ask — rule-based answers from the account's own numbers.
+const askBusiness = async (req, res) => {
+  try {
+    const question = String(req.body?.question || "").slice(0, 300);
+    const stats = await buildAllTimeBusinessStats(req.user.accountId);
+    res.status(200).json({ success: true, ...answerQuestion(question, stats) });
+  } catch (error) {
+    res.status(500).json({ success: false, message: "Could not answer that right now", error: error.message });
+  }
+};
+
+const getAskSuggestions = (req, res) => res.status(200).json({ success: true, suggestions: SUGGESTIONS });
+
 module.exports = {
+  askBusiness,
+  getAskSuggestions,
   getDashboardSummary,
   getTodayBusinessInsight,
   getBusinessInsightsHistory,

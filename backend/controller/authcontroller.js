@@ -20,6 +20,14 @@ const defaultCompanyInfo = {
   companyName: "",
   companyDescription: "",
   companyLogo: "",
+  phone: "",
+  address: "",
+  taxRate: 0,
+  openingBalance: 0,
+  offlineEnabled: true,
+  offlineStopNew: false,
+  offlineMaxHours: 72,
+  offlineStockPolicy: "accept_flag",
 };
 
 const mapUserResponse = (user, companyInfo = defaultCompanyInfo) => ({
@@ -27,10 +35,18 @@ const mapUserResponse = (user, companyInfo = defaultCompanyInfo) => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  accountId: user.account_id || user.accountId || user.id || user.userId,
   ProfilePic: user.ProfilePic,
   companyName: companyInfo.companyName || "",
   companyDescription: companyInfo.companyDescription || "",
   companyLogo: companyInfo.companyLogo || "",
+  companyPhone: companyInfo.phone || "",
+  companyAddress: companyInfo.address || "",
+  taxRate: Number(companyInfo.taxRate) || 0,
+  openingBalance: Number(companyInfo.openingBalance) || 0,
+  offlineEnabled: true,
+  offlineStopNew: Boolean(companyInfo.offlineStopNew),
+  offlineMaxHours: Number(companyInfo.offlineMaxHours) || 72,
   isActive: user.isActive,
   billingDay: user.billingDay,
   createdAt: user.createdAt,
@@ -41,6 +57,14 @@ const normalizeCompanyInfo = (companyInfo) => ({
   companyName: companyInfo?.companyName || "",
   companyDescription: companyInfo?.companyDescription || "",
   companyLogo: companyInfo?.companyLogo || "",
+  phone: companyInfo?.phone || "",
+  address: companyInfo?.address || "",
+  taxRate: Number(companyInfo?.taxRate) || 0,
+  openingBalance: Number(companyInfo?.openingBalance) || 0,
+  offlineEnabled: true,
+  offlineStopNew: Number(companyInfo?.offlineStopNew) === 1 || companyInfo?.offlineStopNew === true,
+  offlineMaxHours: Number(companyInfo?.offlineMaxHours) || 72,
+  offlineStockPolicy: companyInfo?.offlineStockPolicy || "accept_flag",
 });
 
 // Company branding is a tenant-wide setting, not a personal one, so callers
@@ -51,7 +75,7 @@ const getCompanyInfoByAccountId = async (accountId) => {
   }
 
   const rows = await query(
-    `SELECT companyName, companyDescription, companyLogo
+    `SELECT companyName, companyDescription, companyLogo, phone, address, taxRate, openingBalance, offlineEnabled, offlineStopNew, offlineMaxHours, offlineStockPolicy
      FROM company_settings
      WHERE user_id = ?
      LIMIT 1`,
@@ -957,14 +981,14 @@ module.exports.updateCompanyInfo = async (req, res) => {
   try {
     const userId = req.user?.userId;
     const accountId = req.user?.accountId;
-    const { companyName, companyDescription, companyLogo } = req.body;
+    const { companyName, companyDescription, companyLogo, phone, address, taxRate, openingBalance } = req.body;
 
     if (!userId) {
       return res.status(401).json({ message: "User not authenticated" });
     }
 
     const rows = await query(
-      `SELECT id, name, email, role, ProfilePic, isActive, billingDay, createdAt, updatedAt
+      `SELECT id, name, email, role, ProfilePic, isActive, billingDay, account_id, createdAt, updatedAt
        FROM users WHERE id = ? LIMIT 1`,
       [userId],
     );
@@ -987,6 +1011,19 @@ module.exports.updateCompanyInfo = async (req, res) => {
         ? companyDescription.trim()
         : currentCompanyInfo.companyDescription || "";
 
+    const resolvedPhone =
+      typeof phone === "string" ? phone.trim().slice(0, 50) : currentCompanyInfo.phone || "";
+    const resolvedAddress =
+      typeof address === "string" ? address.trim().slice(0, 1000) : currentCompanyInfo.address || "";
+    const resolvedTaxRate =
+      taxRate === undefined || taxRate === null || taxRate === ""
+        ? Number(currentCompanyInfo.taxRate) || 0
+        : Math.min(Math.max(Number(taxRate) || 0, 0), 100);
+    const resolvedOpeningBalance =
+      openingBalance === undefined || openingBalance === null || openingBalance === ""
+        ? Number(currentCompanyInfo.openingBalance) || 0
+        : Number(openingBalance) || 0;
+
     let resolvedLogo = currentCompanyInfo.companyLogo || "";
     const trimmedLogo = String(companyLogo ?? "").trim();
 
@@ -1006,14 +1043,18 @@ module.exports.updateCompanyInfo = async (req, res) => {
     }
 
     await query(
-      `INSERT INTO company_settings (user_id, companyName, companyDescription, companyLogo)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO company_settings (user_id, companyName, companyDescription, companyLogo, phone, address, taxRate, openingBalance)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          companyName = VALUES(companyName),
          companyDescription = VALUES(companyDescription),
          companyLogo = VALUES(companyLogo),
+         phone = VALUES(phone),
+         address = VALUES(address),
+         taxRate = VALUES(taxRate),
+         openingBalance = VALUES(openingBalance),
          updatedAt = CURRENT_TIMESTAMP`,
-      [accountId, resolvedName, resolvedDescription, resolvedLogo],
+      [accountId, resolvedName, resolvedDescription, resolvedLogo, resolvedPhone, resolvedAddress, resolvedTaxRate, resolvedOpeningBalance],
     );
 
     const updatedCompanyInfo = await getCompanyInfoByAccountId(accountId);

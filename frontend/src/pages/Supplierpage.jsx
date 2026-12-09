@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { IoMdAdd, IoMdEye, IoMdSearch } from "react-icons/io";
-import { MdDelete, MdEdit } from "react-icons/md";
+import { Eye, Landmark, Pencil, Plus, Receipt, Search, Trash2, Truck } from "lucide-react";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import ConfirmModal from "../Components/ConfirmModal";
+import ContactQuickViewDrawer from "../Components/ContactQuickViewDrawer";
 import { useDispatch, useSelector } from "react-redux";
-import FormattedTime from "../lib/FormattedTime";
 import {
   SearchSupplier,
   CreateSupplier,
@@ -16,22 +17,21 @@ import { useRolePermissions } from "../hooks/useRolePermissions";
 import { gettingallproducts } from "../features/productSlice";
 import NoData from "../Components/NoData";
 import axiosInstance from "../lib/axios";
-import DrawerPanel from "../Components/DrawerPanel";
-import DateSortHeader from "../Components/DateSortHeader";
 import { sortByDateValue } from "../lib/dateFormat";
 import {
   validateNumberInput,
   validatePhoneInput,
   validateTextInput,
 } from "../lib/formValidation";
-import {
-  Button,
-  ConfirmDialog,
-  Inputfield,
-  SelectDropdown,
-  Tooltip,
-} from "../UI";
+import { Button } from "../UI";
 import TablePagination from "../UI/TablePagination";
+import DrawerPanel from "../Components/DrawerPanel";
+import KpiCard from "../Components/KpiCard";
+
+const FORM_LABEL = "mb-1.5 block text-[13px] font-medium text-souq-ink";
+const FORM_FIELD =
+  "min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]";
+const VENDOR_GRID = "grid grid-cols-[minmax(180px,1.6fr)_minmax(120px,1fr)_minmax(140px,1.2fr)_minmax(130px,1fr)_44px] gap-3 px-[22px]";
 
 function Supplierpage({ readOnly = false }) {
   const { hasPermission, isReadOnly: checkReadOnly } = useRolePermissions();
@@ -40,6 +40,7 @@ function Supplierpage({ readOnly = false }) {
   const isReadOnlyMode = readOnly || checkReadOnly("supplier");
   const canWrite = hasPermission("supplier", "write");
   const canDelete = hasPermission("supplier", "delete");
+  const canPay = hasPermission("payment", "write");
 
   const { getallSupplier, searchdata, pagination } = useSelector(
     (state) => state.supplier,
@@ -48,6 +49,7 @@ function Supplierpage({ readOnly = false }) {
   const navigate = useNavigate();
 
   const [query, setQuery] = useState("");
+  const [balanceFilter, setBalanceFilter] = useState("all");
   const [vendorCode, setVendorCode] = useState("");
   const [name, setName] = useState("");
   // const [contactInfo, setContactInfo] = useState("");
@@ -57,14 +59,13 @@ function Supplierpage({ readOnly = false }) {
   const [paymentTerms, setPaymentTerms] = useState("");
   const [errors, setErrors] = useState({});
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [product, setProduct] = useState("");
   const [vendorBalances, setVendorBalances] = useState({});
   const [createdAtSort, setCreatedAtSort] = useState("asc");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [currentPage, setCurrentPage] = useState(1);
 
   const getId = (value) => value?.id ?? value?.id ?? value;
@@ -222,7 +223,8 @@ function Supplierpage({ readOnly = false }) {
         phone: phoneCheck.value,
         address: addressCheck.value,
       },
-      ...(openingBalanceValue?.value !== undefined
+      ...(openingBalanceValue?.value !== undefined &&
+      Number(openingBalanceValue.value) !== Number(selectedSupplier?.openingBalance)
         ? { openingBalance: openingBalanceValue.value }
         : {}),
       paymentTerms: paymentTermsCheck.value,
@@ -233,10 +235,10 @@ function Supplierpage({ readOnly = false }) {
     setIsSubmitting(true);
     dispatch(EditSupplier({ supplierId: getId(selectedSupplier), updatedData }))
       .unwrap()
-      .then(() => {
-        toast.success("Vendor updated successfully");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Vendor updated successfully");
         closeForm();
-        fetchVendorBalances();
+        if (!result?.offlinePending) fetchVendorBalances();
       })
       .catch(() => {
         toast.error("Failed to update supplier");
@@ -341,10 +343,10 @@ function Supplierpage({ readOnly = false }) {
     setIsSubmitting(true);
     dispatch(CreateSupplier(supplierData))
       .unwrap()
-      .then(() => {
-        toast.success("Vendor added successfully");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Vendor added successfully");
         closeForm();
-        fetchVendorBalances();
+        if (!result?.offlinePending) fetchVendorBalances();
       })
       .catch(() => toast.error("Vendor add unsuccessful"))
       .finally(() => setIsSubmitting(false));
@@ -362,7 +364,6 @@ function Supplierpage({ readOnly = false }) {
 
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
     setSelectedSupplier(null);
     resetForm();
   };
@@ -382,7 +383,6 @@ function Supplierpage({ readOnly = false }) {
     }
 
     setErrors({});
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
 
@@ -404,6 +404,8 @@ function Supplierpage({ readOnly = false }) {
     openForm(supplier);
   };
 
+  const [quickView, setQuickView] = useState(null);
+
   const handleViewSupplier = (supplierId) => {
     navigate(`/supplier/${supplierId}`);
   };
@@ -418,6 +420,10 @@ function Supplierpage({ readOnly = false }) {
       ),
     [displaySuppliers, createdAtSort],
   );
+  const remainingOf = (supplier) => Number(vendorBalances[String(getId(supplier))]?.remainingAmount || 0);
+  const visibleSuppliers = sortedSuppliers.filter(
+    (supplier) => balanceFilter === "all" || (balanceFilter === "dues") === (remainingOf(supplier) > 0),
+  );
   const currency = (value) => `Rs ${Number(value || 0).toLocaleString()}`;
   const summaryTotals = Object.values(vendorBalances).reduce(
     (acc, vendorSummary) => {
@@ -429,451 +435,218 @@ function Supplierpage({ readOnly = false }) {
     { total: 0, paid: 0, remaining: 0 },
   );
 
+  const FIELD_RULES = {
+    name: (v) => validateTextInput(v, "Vendor name", { required: true, minLength: 2, maxLength: 120 }),
+    phone: (v) => validatePhoneInput(v),
+    address: (v) => validateTextInput(v, "Address", { required: false, maxLength: 200, allowEmpty: true }),
+    openingBalance: (v) =>
+      String(v).trim() === ""
+        ? { ok: true, value: undefined }
+        : validateNumberInput(v, "Opening balance", { min: 0, allowZero: true }),
+    paymentTerms: (v) => validateTextInput(v, "Payment terms", { required: false, maxLength: 80, allowEmpty: true }),
+  };
+  const bind = (field, value, setter) => ({
+    value,
+    onChange: (e) => {
+      setter(e.target.value);
+      validateField(field, e.target.value, FIELD_RULES[field]);
+    },
+    onBlur: (e) => validateField(field, e.target.value, FIELD_RULES[field]),
+  });
+
+  const vendorsToPay = Object.values(vendorBalances).filter((v) => Number(v.remainingAmount || 0) > 0).length;
+  const kpis = [
+    { label: "Total vendors", value: pagination.totalItems || 0, accent: "teal", Icon: Truck, note: "People you buy from" },
+    { label: "Amount you owe", prefix: "Rs", value: summaryTotals.remaining, accent: "blue", Icon: Landmark, note: "you still have to pay" },
+    { label: "Vendors to pay", value: vendorsToPay, accent: "violet", Icon: Receipt, note: "with a balance due" },
+  ];
+
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Vendor Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search products by name, code, company, or category.
-                </p>
-              </div>
-            </div>
+    <div className="flex min-h-full w-full min-w-0 flex-col gap-[15px] bg-souq-page p-4 sm:p-5">
+      <section aria-label="Vendor totals" className="grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-3">
+        {kpis.map((kpi) => (
+          <KpiCard key={kpi.label} {...kpi} />
+        ))}
+      </section>
 
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {sortedSuppliers.length} records shown
-            </div>
+      <section aria-label="Filters" className="souq-card flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5">
+        <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+          <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} aria-label="Search vendors" placeholder="Search by name, phone or city" className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0" />
+        </label>
+        <select aria-label="Balance filter" value={balanceFilter} onChange={(e) => setBalanceFilter(e.target.value)} className="min-h-[48px] flex-[0_0_180px] rounded-xl border-0 bg-souq-control px-3.5 text-sm text-souq-ink outline-none focus:shadow-[0_0_0_2px_#7A5AF9]">
+          <option value="all">All balances</option>
+          <option value="dues">With dues</option>
+          <option value="clear">No dues</option>
+        </select>
+        {isReadOnlyMode && <span className="souq-pill souq-pill-amber">Read-only mode</span>}
+      </section>
+
+      <section aria-label="Vendors" className="souq-card !px-0 !pb-0">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All vendors</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">
+              "You owe" is what you still have to pay them ·{" "}
+              <button type="button" onClick={() => setCreatedAtSort((prev) => (prev === "asc" ? "desc" : "asc"))} className="font-medium text-souq-blue-ink hover:underline">
+                {createdAtSort === "asc" ? "Oldest first" : "Newest first"}
+              </button>
+            </p>
           </div>
-        </div>
-
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-
-            <Inputfield
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e?.target?.value ?? e ?? "")}
-              maxLength={120}
-              className="w-full"
-              placeholder="Search vendor..."
-            />
-          </div>
-
           {canWrite && (
-            <div className="flex items-end">
-              <Button onClick={() => openForm()} variant="primary">
-                <IoMdAdd size={18} />
-                Create Vendor
-              </Button>
-            </div>
-          )}
-
-          {isReadOnlyMode && (
-            <div className="flex items-end">
-              <div className="inline-flex h-11 items-center rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-medium text-amber-700 shadow-sm">
-                Read-Only Mode
-              </div>
-            </div>
+            <button type="button" onClick={() => openForm()} className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink">
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+              Create vendor
+            </button>
           )}
         </div>
-      </div>
-      <DrawerPanel
-        open={isFormVisible && canWrite}
-        title={selectedSupplier ? "Edit Vendor" : "Create Vendor"}
-        onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[420px]"
-      >
-        <div className="p-6">
-          <form onSubmit={selectedSupplier ? handleEditSubmit : submitSupplier}>
-            <div className="mb-4">
-              <label>Name</label>
-              <Inputfield
-                value={name}
-                placeholder="Enter Vendor name"
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setName(value);
-                  validateField("name", value, (current) =>
-                    validateTextInput(current, "Vendor name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 120,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("name", e.target.value, (current) =>
-                    validateTextInput(current, "Vendor name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 120,
-                    }),
-                  )
-                }
-                type="text"
-                maxLength={120}
-              />
-              {errors.name && (
-                <p className="text-red-500 text-sm mt-1">{errors.name}</p>
+
+        {!Array.isArray(displaySuppliers) || displaySuppliers.length === 0 ? (
+          <div className="border-t border-souq-divider p-10 text-center">
+            <NoData title="No Vendor Found" description="Try adjusting filters or add a new vendor to get started." />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <div className="min-w-[900px]">
+              <div className={`${VENDOR_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                <span className="text-souq-ink">Vendor</span>
+                <span>Phone</span>
+                <span>Address</span>
+                <span>Amount you owe</span>
+                <span className="sr-only">Actions</span>
+              </div>
+              {visibleSuppliers.length === 0 && (
+                <p className="border-t border-souq-divider p-8 text-center text-sm text-souq-muted">No vendors match this balance filter.</p>
               )}
+              {visibleSuppliers.map((supplier) => {
+                const remaining = remainingOf(supplier);
+                const items = [
+                  { label: "Quick view", icon: Eye, onClick: () => setQuickView(supplier) },
+                  { label: "Open ledger", icon: Receipt, onClick: () => handleViewSupplier(getId(supplier)) },
+                  canWrite && !isReadOnlyMode && { label: "Edit vendor", icon: Pencil, onClick: () => handleEditClick(supplier) },
+                  canDelete && !isReadOnlyMode && { label: "Delete vendor", icon: Trash2, danger: true, onClick: () => setDeleteTarget(supplier) },
+                ].filter(Boolean);
+                return (
+                  <div
+                    key={getId(supplier)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={(event) => {
+                      if (event.target.closest("button, a, [role=menu]")) return;
+                      setQuickView(supplier);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setQuickView(supplier);
+                      }
+                    }}
+                    className={`${VENDOR_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                  >
+                    <span className="min-w-0">
+                      <button type="button" onClick={() => setQuickView(supplier)} aria-label={`${supplier.name}. Quick view`} className="block max-w-full truncate text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink">
+                        {supplier.name}
+                      </button>
+                      {supplier.vendorCode && <span className="souq-code mt-1">{supplier.vendorCode}</span>}
+                    </span>
+                    <span className="text-souq-ink-soft">{supplier.contactInfo?.phone || "—"}</span>
+                    <span className="truncate text-souq-ink-soft">{supplier.contactInfo?.address || "—"}</span>
+                    <span className={remaining > 0 ? "font-semibold tabular-nums" : "text-souq-muted"}>{remaining > 0 ? currency(remaining) : "No dues"}</span>
+                    <RowActionsMenu label={`Actions for ${supplier.name}`} items={items} />
+                  </div>
+                );
+              })}
             </div>
+          </div>
+        )}
 
-            <div className="mb-4">
-              <label>Phone</label>
-              <Inputfield
-                value={phone}
-                type="number"
-                placeholder="Enter Vendor Phone"
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPhone(value);
-                  validateField("phone", value, (current) =>
-                    validatePhoneInput(current),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("phone", e.target.value, (current) =>
-                    validatePhoneInput(current),
-                  )
-                }
-                // type="text"
-                inputMode="tel"
-                maxLength={20}
-              />
-              {errors.phone && (
-                <p className="text-red-500 text-sm mt-1">{errors.phone}</p>
-              )}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+          <span className="text-[12.5px] text-souq-muted">
+            {pagination.totalItems > 0
+              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} vendors`
+              : "No vendors yet"}
+          </span>
+          <TablePagination currentPage={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={setCurrentPage} />
+        </div>
+      </section>
+
+      {canWrite && (
+        <DrawerPanel
+          open={isFormVisible}
+          title={selectedSupplier ? "Edit vendor" : "Create vendor"}
+          subtitle="Who you buy from and how to reach them"
+          onClose={closeForm}
+          showMinimize={false}
+          bodyClassName="flex flex-col"
+        >
+          <form onSubmit={selectedSupplier ? handleEditSubmit : submitSupplier} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            <div className="grid gap-4">
+              <div>
+                <label htmlFor="ve-name" className={FORM_LABEL}>Name <span className="text-[#EE4445]">*</span></label>
+                <input id="ve-name" type="text" className={FORM_FIELD} maxLength={120} required placeholder="Vendor name" {...bind("name", name, setName)} />
+                {errors.name && <p className="souq-field-error">{errors.name}</p>}
+              </div>
+              <div>
+                <label htmlFor="ve-phone" className={FORM_LABEL}>Phone</label>
+                <input id="ve-phone" type="text" inputMode="tel" className={FORM_FIELD} maxLength={20} placeholder="Phone" {...bind("phone", phone, setPhone)} />
+                {errors.phone && <p className="souq-field-error">{errors.phone}</p>}
+              </div>
+              <div>
+                <label htmlFor="ve-address" className={FORM_LABEL}>Address</label>
+                <input id="ve-address" type="text" className={FORM_FIELD} maxLength={200} placeholder="Address" {...bind("address", address, setAddress)} />
+                {errors.address && <p className="souq-field-error">{errors.address}</p>}
+              </div>
+              <div>
+                <label htmlFor="ve-product" className={FORM_LABEL}>Product supplied</label>
+                <select id="ve-product" className={FORM_FIELD} value={product} onChange={(e) => setProduct(e.target.value)}>
+                  <option value="">Select a product</option>
+                  {getallproduct?.map((item) => (
+                    <option key={getId(item)} value={getId(item)}>
+                      {item.name}
+                      {item.company || item.brand ? ` • ${item.company || item.brand}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
+          </div>
 
-            <div className="mb-4">
-              <label>Address</label>
-              <Inputfield
-                type="text"
-                placeholder="Enter Vendor Address"
-                value={address}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setAddress(value);
-                  validateField("address", value, (current) =>
-                    validateTextInput(current, "Address", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("address", e.target.value, (current) =>
-                    validateTextInput(current, "Address", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  )
-                }
-                maxLength={200}
-              />
-              {errors.address && (
-                <p className="text-red-500 text-sm mt-1">{errors.address}</p>
-              )}
-            </div>
-
-            <div className="mb-4">
-              <label>Product</label>
-              <SelectDropdown
-                value={product}
-                onChange={(e) => setProduct(e?.target?.value ?? e ?? "")}
-                placeholder="Select a product"
-              >
-                {getallproduct?.map((product) => (
-                  <option key={getId(product)} value={getId(product)}>
-                    {product.name}
-                    {product.company || product.brand
-                      ? ` • ${product.company || product.brand}`
-                      : ""}
-                  </option>
-                ))}
-              </SelectDropdown>
-            </div>
-
-            <Button
-              type="submit"
-              loading={isSubmitting}
-              loadingText={selectedSupplier ? "Updating..." : "Creating..."}
-              variant="primary"
-              className="w-full"
-            >
-              {selectedSupplier ? "Update Vendor" : "Create Vendor"}
+          <div className="flex gap-3 border-t border-souq-divider px-6 py-4">
+            <button type="button" onClick={closeForm} className="min-h-[48px] flex-1 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">Cancel</button>
+            <Button type="submit" loading={isSubmitting} loadingText={selectedSupplier ? "Updating..." : "Creating..."} variant="primary" size="lg" className="flex-1">
+              {selectedSupplier ? "Update vendor" : "Create vendor"}
             </Button>
-          </form>
-        </div>
-      </DrawerPanel>
+          </div>
+        </form>
+        </DrawerPanel>
+      )}
 
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          {!Array.isArray(displaySuppliers) || displaySuppliers.length === 0 ? (
-            <div className="p-10 text-center">
-              <NoData
-                title="No Vendor Found"
-                description="Try adjusting filters or add a new vendor to get started."
-              />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1246px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-              >
-                <div className="flex gap-2">
-                  <table className="min-w-[1390px] w-full text-sm border-collapse">
-                    <thead className="bg-slate-50 border-b">
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold">#</th>
-                        <th className="px-5 py-4 font-semibold">Name</th>
-                        <th className="px-5 py-4 font-semibold">Phone</th>
-                        <th className="px-5 py-4 font-semibold">Address</th>
-                        <th className="px-5 py-4 font-semibold">Total Owed</th>
-                        <th className="px-5 py-4 font-semibold">Paid</th>
-                        <th className="px-5 py-4 font-semibold">Remaining</th>
-                        <th className="px-5 py-4 font-semibold">
-                          <DateSortHeader
-                            label="Date"
-                            direction={createdAtSort}
-                            onToggle={() =>
-                              setCreatedAtSort((prev) =>
-                                prev === "asc" ? "desc" : "asc",
-                              )
-                            }
-                          />
-                        </th>
-
-                        <th
-                          className="px-5 py-4 font-semibold text-center sticky right-0 bg-slate-50 z-20"
-                          style={{
-                            boxShadow: "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                          }}
-                        >
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {sortedSuppliers.map((supplier, index) => {
-                        const vendorSummary =
-                          vendorBalances[String(getId(supplier))] || {};
-                        return (
-                          <tr
-                            key={getId(supplier)}
-                            className="group border-b border-slate-100 bg-white transition-colors duration-150 hover:bg-blue-50/30"
-                          >
-                            <td className="px-5 py-4 text-slate-500">
-                              {(currentPage - 1) * PAGE_SIZE + index + 1}
-                            </td>
-                            <td className="px-5 py-4 font-medium text-slate-800">
-                              {supplier.name}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-700">
-                              {supplier.contactInfo?.phone || "-"}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-600 max-w-xs truncate">
-                              {supplier.contactInfo?.address || "-"}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-600 font-medium">
-                              {currency(vendorSummary.totalAmount)}
-                            </td>
-                            <td className="px-5 py-4 text-emerald-700 font-medium">
-                              {currency(vendorSummary.paidAmount)}
-                            </td>
-                            <td className="px-5 py-4 text-red-700 font-medium">
-                              {currency(vendorSummary.remainingAmount)}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-600">
-                              <FormattedTime timestamp={supplier.createdAt} />
-                            </td>
-
-                            <td
-                              className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                              style={{
-                                boxShadow:
-                                  "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                              }}
-                            >
-                              <div className="flex justify-center">
-                                <div className="flex items-center justify-center gap-2 overflow-hidden">
-                                  {!isReadOnlyMode && canWrite && (
-                                    <Tooltip content="Edit Product">
-                                      <Button
-                                        onClick={() =>
-                                          handleEditClick(supplier)
-                                        }
-                                        className="metal-btn"
-                                        title="Edit"
-                                        variant="info"
-                                      >
-                                        <MdEdit size={18} />
-                                      </Button>
-                                    </Tooltip>
-                                  )}
-                                  {!isReadOnlyMode && canDelete && (
-                                    <ConfirmDialog
-                                      title={
-                                        <div className="flex flex-col gap-1 max-w-xs">
-                                          <span className="font-semibold text-red-600 text-sm">
-                                            Confirm Supplier Deletion
-                                          </span>
-                                          <span className="text-xs text-gray-600 leading-snug">
-                                            This action will permanently remove
-                                            this supplier and may affect linked
-                                            purchase records. This operation
-                                            cannot be undone.
-                                          </span>
-                                        </div>
-                                      }
-                                      okText="Delete"
-                                      cancelText="Cancel"
-                                      okButtonProps={{
-                                        danger: true,
-                                        className:
-                                          "font-semibold bg-red-50 hover:bg-red-100 border border-red-100",
-                                      }}
-                                      cancelButtonProps={{
-                                        className: "font-medium",
-                                      }}
-                                      placement="topRight"
-                                      onConfirm={() =>
-                                        handleRemove(getId(supplier))
-                                      }
-                                    >
-                                      <Tooltip content="Delete Vendor">
-                                        <Button
-                                          className="metal-btn"
-                                          title="Delete Supplier"
-                                          variant="danger"
-                                        >
-                                          <MdDelete size={18} />
-                                        </Button>
-                                      </Tooltip>
-                                    </ConfirmDialog>
-                                  )}
-                                  <Tooltip content="Vendor Details">
-                                    <Button
-                                      onClick={() =>
-                                        handleViewSupplier(getId(supplier))
-                                      }
-                                      className="metal-btn"
-                                      title="View Details"
-                                      variant="emerald"
-                                    >
-                                      <IoMdEye size={18} />
-                                    </Button>
-                                  </Tooltip>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="sticky bottom-0 z-20 bg-slate-50 border-t-2 border-slate-200 text-sm font-semibold text-slate-700">
-                        <td
-                          className="px-5 py-4 text-md text-teal-800"
-                          colSpan={4}
-                        >
-                          <div className="flex flex-col gap-1">
-                            <span className="font-bold uppercase">
-                              Grand Total
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-teal-700/80">
-                              Vendor Overview - {pagination.totalItems || 0}{" "}
-                              Vendors
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-emerald-200 bg-emerald-50/90 px-3 py-1 text-base font-bold text-emerald-800 shadow-sm">
-                              {currency(summaryTotals.total)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-emerald-700/80">
-                              Total Owed
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-violet-200 bg-violet-50/90 px-3 py-1 text-base font-bold text-violet-800 shadow-sm">
-                              {currency(summaryTotals.paid)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-violet-700/80">
-                              Total Paid
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4" colSpan={2}>
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50/90 px-3 py-1 text-base font-bold text-amber-800 shadow-sm">
-                              {currency(summaryTotals.remaining)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-amber-700/80">
-                              Remaining
-                            </span>
-                          </div>
-                        </td>
-
-                        <td
-                          className="sticky right-0 z-20 px-4 py-4 bg-gray-50/80 text-center text-white"
-                          style={{
-                            boxShadow:
-                              "inset 8px 0 16px -8px rgba(166, 174, 192, 0.45)",
-                          }}
-                        >
-                          <div className="flex flex-col gap-1">
-                            <span className="text-sm font-semibold text-emerald-700/80">
-                              Summary
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-slate-400">
-                              Actions
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
+      <ContactQuickViewDrawer
+        kind="vendor"
+        open={Boolean(quickView)}
+        contact={quickView}
+        summary={quickView ? vendorBalances[String(getId(quickView))] : null}
+        onClose={() => setQuickView(null)}
+        onOpenFull={() => {
+          const id = getId(quickView);
+          setQuickView(null);
+          handleViewSupplier(id);
+        }}
+        onPay={canPay ? () => navigate("/payments?new=1") : undefined}
+        payLabel="Make payment"
+      />
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this vendor?"
+        description={`This permanently removes “${deleteTarget?.name}” and may affect linked purchase records. This can't be undone.`}
+        confirmText="Delete vendor"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          handleRemove(getId(target));
+        }}
       />
     </div>
   );

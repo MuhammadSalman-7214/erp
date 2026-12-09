@@ -1,14 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { IoMdAdd, IoMdTrash, IoMdSearch } from "react-icons/io";
-import { MdDelete, MdEdit } from "react-icons/md";
-import { AiOutlineDownload } from "react-icons/ai";
-import { FiCamera, FiPrinter } from "react-icons/fi";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { AlertTriangle, Check, Eye, Layers, Barcode, Camera, Download, Landmark, Package, PackageX, Palette, Pencil, Plus, Printer, Receipt, Search, Tag, Trash2, X } from "lucide-react";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import ConfirmModal from "../Components/ConfirmModal";
+import ProductDetailDrawer from "../Components/ProductDetailDrawer";
 import { useDispatch, useSelector } from "react-redux";
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
-import FormattedTime from "../lib/FormattedTime";
-import { formatCurrency } from "../lib/formatNumber";
-import { FaPalette } from "react-icons/fa6";
 
 import {
   Addproduct,
@@ -21,27 +19,47 @@ import {
   deleteProductCode,
 } from "../features/productSlice";
 import { gettingallCategory } from "../features/categorySlice";
+import { gettingallSupplier } from "../features/SupplierSlice";
+import { fetchWarehouses } from "../features/warehouseSlice";
 import toast from "react-hot-toast";
 import { useRolePermissions } from "../hooks/useRolePermissions";
 import NoData from "../Components/NoData";
 import { TableSkeleton } from "../Components/LoadingSkeletons";
-import DrawerPanel from "../Components/DrawerPanel";
-import LoadingButton from "../Components/LoadingButton";
-import DateSortHeader from "../Components/DateSortHeader";
 import { sortByDateValue } from "../lib/dateFormat";
 import { validateNumberInput, validateTextInput } from "../lib/formValidation";
 import {
   Button,
-  ConfirmDialog,
-  Inputfield,
-  SelectDropdown,
-  Tooltip,
 } from "../UI";
 import CodeBadge from "../Components/CodeBadge";
 import TablePagination from "../UI/TablePagination";
 import BarcodeScannerModal from "../Components/BarcodeScannerModal";
 import { lookupProductCodeByCode } from "../lib/barcodeApi";
 import { printBarcodeLabel, downloadLabelSheetPdf } from "../lib/barcodeLabel";
+import { usePageHeader } from "../lib/pageHeader";
+
+const FORM_LABEL = "mb-1.5 block text-[13px] font-medium text-souq-ink";
+const FORM_FIELD =
+  "min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)] disabled:bg-souq-subtle disabled:text-souq-muted";
+const PRODUCT_GRID =
+  "grid grid-cols-[20px_96px_minmax(180px,1.4fr)_minmax(110px,0.9fr)_150px_110px_110px_110px_44px] gap-3 px-[22px]";
+const PRODUCT_KPI_STYLES = {
+  teal: { hex: "#02C7B0", border: "#A9EBE3", wash: "#EAFAF8", glow: "radial-gradient(130% 85% at 0% 100%,rgba(2,199,176,.30),rgba(255,255,255,0) 62%),#FFFFFF" },
+  blue: { hex: "#1998FD", border: "#B4DBFE", wash: "#EAF4FF", glow: "radial-gradient(130% 85% at 0% 100%,rgba(25,152,253,.28),rgba(255,255,255,0) 62%),#FFFFFF" },
+  violet: { hex: "#7A5AF9", border: "#D0C5FD", wash: "#F2EEFF", glow: "radial-gradient(130% 85% at 0% 100%,rgba(122,90,249,.28),rgba(255,255,255,0) 62%),#FFFFFF" },
+  orange: { hex: "#FE5B1E", border: "#FFC7AE", wash: "#FFF0E8", glow: "radial-gradient(130% 85% at 0% 100%,rgba(254,91,30,.26),rgba(255,255,255,0) 62%),#FFFFFF" },
+};
+
+const UNIT_OPTIONS = ["Piece", "Box", "Carton", "Pack", "Dozen", "Kg", "Litre", "Meter"];
+const DEFAULT_LOW_STOCK = 50;
+
+const abbreviate = (value) => {
+  const words = String(value).trim().split(/\s+/);
+  return (words.length > 1 ? words.map((w) => w[0]).join("") : words[0].slice(0, 3))
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase();
+};
+
+const emptyOption = () => ({ name: "", vals: [], draft: "" });
 
 const emptyCode = {
   code: "",
@@ -59,7 +77,6 @@ const getRowQuantity = (row) =>
 
 function Productpage({ readOnly = false }) {
   const { hasPermission, isReadOnly: checkReadOnly } = useRolePermissions();
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
 
   // Determine if page is in read-only mode (from props OR role)
   const isReadOnlyMode = readOnly || checkReadOnly("product");
@@ -76,6 +93,8 @@ function Productpage({ readOnly = false }) {
   } = useSelector((state) => state.product);
 
   const { getallCategory } = useSelector((state) => state.category);
+  const { getallSupplier } = useSelector((state) => state.supplier);
+  const { warehouses } = useSelector((state) => state.warehouse);
 
   const dispatch = useDispatch();
 
@@ -87,9 +106,22 @@ function Productpage({ readOnly = false }) {
   const [purchasePrice, setPurchasePrice] = useState("");
   const [tradePrice, setTradePrice] = useState("");
   const [salePrice, setSalePrice] = useState("");
+  const [unit, setUnit] = useState("Piece");
+  const [vendorId, setVendorId] = useState("");
+  const [reorderLevel, setReorderLevel] = useState("");
+  const [newProductCode, setNewProductCode] = useState("");
+  const [openingWarehouse, setOpeningWarehouse] = useState("");
+  const [openingQty, setOpeningQty] = useState("");
+  const [variantsOn, setVariantsOn] = useState(false);
+  const [variantOpts, setVariantOpts] = useState([emptyOption()]);
+  const [variantRows, setVariantRows] = useState([]);
   const [dateAdded] = useState(new Date().toISOString().split("T")[0]);
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const locationKey = useLocation().key;
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [stockFilter, setStockFilter] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [codeProductId, setCodeProductId] = useState(null);
@@ -102,8 +134,9 @@ function Productpage({ readOnly = false }) {
   const [showFindScanner, setShowFindScanner] = useState(false);
   const [showAddCodeScanner, setShowAddCodeScanner] = useState(false);
 
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [currentPage, setCurrentPage] = useState(1);
+  const [detailProductId, setDetailProductId] = useState(null);
 
   useEffect(() => {
     dispatch(
@@ -171,6 +204,17 @@ function Productpage({ readOnly = false }) {
   };
 
   const getId = (value) => value?.id ?? value?.id ?? value;
+
+  const parseReorderLevel = () => {
+    // Optional: left empty, the server uses its default (50) or keeps the saved value.
+    if (String(reorderLevel).trim() === "") return undefined;
+    const value = Number(reorderLevel);
+    if (!Number.isFinite(value) || value < 0) {
+      toast.error("Low-stock level must be 0 or more");
+      return null;
+    }
+    return Math.floor(value);
+  };
 
   const handleEditSubmit = (event) => {
     event.preventDefault();
@@ -262,7 +306,13 @@ function Productpage({ readOnly = false }) {
       return;
     }
 
+    const reorder = parseReorderLevel();
+    if (reorder === null) return;
+
     const updatedData = {
+      unit,
+      vendor: vendorId || null,
+      ...(reorder !== undefined ? { reorderLevel: reorder } : {}),
       name: nameCheck.value,
       description: descriptionCheck.value,
       company: companyCheck.value,
@@ -275,8 +325,8 @@ function Productpage({ readOnly = false }) {
     setIsFormSubmitting(true);
     dispatch(EditProduct({ id: getId(selectedProduct), updatedData }))
       .unwrap()
-      .then(() => {
-        toast.success("Product updated successfully");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Product updated successfully");
         closeForm();
       })
       .catch(() => toast.error("Failed to update product"))
@@ -371,7 +421,68 @@ function Productpage({ readOnly = false }) {
       return;
     }
 
+    const reorder = parseReorderLevel();
+    if (reorder === null) return;
+
+    let variantCodes = null;
+    if (variantsOn) {
+      if (!variantRows.length) {
+        toast.error("Press Save under the options to create the variants first");
+        return;
+      }
+      const codes = variantRows.map((r) => r.code.trim());
+      if (codes.some((c) => !c)) {
+        toast.error("Every variant needs a code");
+        return;
+      }
+      if (new Set(codes.map((c) => c.toLowerCase())).size !== codes.length) {
+        toast.error("Two variants have the same code");
+        return;
+      }
+      if (variantRows.some((r) => Number(r.qty) < 0 || !Number.isFinite(Number(r.qty || 0)))) {
+        toast.error("Variant quantities must be 0 or more");
+        return;
+      }
+      if (variantRows.some((r) => Number(r.qty) > 0) && !openingWarehouse) {
+        toast.error("Choose the warehouse for the opening stock");
+        return;
+      }
+      variantCodes = variantRows.map((r) => ({
+        code: r.code.trim(),
+        variantName: r.label,
+        quantity: Number(r.qty || 0),
+      }));
+    }
+
+    const codeValue = variantsOn ? "" : newProductCode.trim();
+    const openingQuantity = variantsOn ? 0 : Number(openingQty || 0);
+    if (openingQuantity < 0 || !Number.isFinite(openingQuantity)) {
+      toast.error("Opening quantity must be 0 or more");
+      return;
+    }
+    if (openingQuantity > 0 && !codeValue) {
+      toast.error("Add a product code to book opening stock against");
+      return;
+    }
+    if (openingQuantity > 0 && !openingWarehouse) {
+      toast.error("Choose a warehouse for the opening stock");
+      return;
+    }
+
     const productData = {
+      unit,
+      vendor: vendorId || null,
+      ...(reorder !== undefined ? { reorderLevel: reorder } : {}),
+      ...(variantCodes
+        ? {
+            productCodes: variantCodes,
+            ...(variantCodes.some((c) => c.quantity > 0) ? { openingWarehouseId: openingWarehouse } : {}),
+          }
+        : {}),
+      ...(codeValue ? { productCode: codeValue } : {}),
+      ...(openingQuantity > 0
+        ? { openingWarehouseId: openingWarehouse, openingQuantity }
+        : {}),
       name: nameCheck.value,
       description: descriptionCheck.value,
       company: companyCheck.value,
@@ -385,12 +496,12 @@ function Productpage({ readOnly = false }) {
     setIsFormSubmitting(true);
     dispatch(Addproduct(productData))
       .unwrap()
-      .then(() => {
-        toast.success("Product added successfully");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Product added successfully");
         setCurrentPage(1);
         closeForm();
       })
-      .catch(() => toast.error("Product add unsuccessful"))
+      .catch((error) => toast.error(typeof error === "string" && error ? error : "Product add unsuccessful"))
       .finally(() => setIsFormSubmitting(false));
   };
 
@@ -402,19 +513,84 @@ function Productpage({ readOnly = false }) {
     setPurchasePrice("");
     setTradePrice("");
     setSalePrice("");
+    setUnit("Piece");
+    setVendorId("");
+    setReorderLevel(String(DEFAULT_LOW_STOCK));
+    setNewProductCode("");
+    setOpeningWarehouse("");
+    setOpeningQty("");
+    setVariantsOn(false);
+    setVariantOpts([emptyOption()]);
+    setVariantRows([]);
     setErrors({});
   };
 
+  const updateVariantOpt = (index, patch) =>
+    setVariantOpts((prev) => prev.map((o, i) => (i === index ? { ...o, ...patch } : o)));
+
+  const withDraftValues = (option) => {
+    const vals = [...option.vals];
+    String(option.draft || "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .forEach((x) => {
+        if (!vals.some((y) => y.toLowerCase() === x.toLowerCase())) vals.push(x);
+      });
+    return { ...option, vals, draft: "" };
+  };
+
+  const commitVariantDraft = (index) =>
+    setVariantOpts((prev) => prev.map((o, i) => (i === index ? withDraftValues(o) : o)));
+
+  const generateVariants = () => {
+    const options = variantOpts
+      .map(withDraftValues)
+      .filter((o) => o.name.trim() || o.vals.length);
+    if (!options.length || options.some((o) => !o.name.trim() || !o.vals.length)) {
+      toast.error("Give every option a name and at least one value");
+      return;
+    }
+    let combos = [[]];
+    options.forEach((o) => {
+      combos = combos.flatMap((c) => o.vals.map((x) => c.concat(x)));
+    });
+    if (combos.length > 100) {
+      toast.error("That makes " + combos.length + " variants. Keep it under 100");
+      return;
+    }
+    const base = newProductCode.trim() || abbreviate(name || "SKU") || "SKU";
+    setVariantOpts(options);
+    setVariantRows(
+      combos.map((c) => {
+        const key = c.join("/");
+        const old = variantRows.find((r) => r.key === key);
+        return old || { key, label: c.join(" / "), code: base + "-" + c.map(abbreviate).join("-"), qty: "" };
+      }),
+    );
+  };
+
+  // The top bar shows the back button, title and subtitle while the form is open.
+  usePageHeader(
+    isFormVisible
+      ? { title: selectedProduct ? "Edit product" : "Create product", subtitle: selectedProduct ? "Update details and prices" : "Add a product to your catalog", onBack: () => closeForm() }
+      : null,
+  );
+
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
+    setSearchParams({}, { replace: true });
     setSelectedProduct(null);
     resetForm();
   };
 
   const openForm = (product = null) => {
+    if (!product) setSearchParams({ new: "1" }, { replace: true });
     if (product) {
       setSelectedProduct(product);
+      setUnit(product.unit || "Piece");
+      setVendorId(product.vendor ? String(product.vendor) : "");
+      setReorderLevel(product.reorderLevel == null ? "" : String(product.reorderLevel));
       setName(product.name || "");
       setDescription(product.description || "");
       setCompany(product.company || product.brand || "");
@@ -437,9 +613,36 @@ function Productpage({ readOnly = false }) {
     }
 
     setErrors({});
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
+
+  // Sidebar "Add ..." links arrive as ?new=1: open the create form once.
+  // The URL decides whether the create form is open: ?new=1 opens it, and any
+  // navigation without it (sidebar "List" link, browser Back) closes it. This
+  // keeps the sidebar highlight on "Add ..." while it is open.
+  useEffect(() => {
+    const wantsNew = searchParams.get("new") === "1";
+    if (wantsNew && !isFormVisible) {
+      openForm();
+    } else if (!wantsNew && isFormVisible) {
+      closeForm();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, locationKey]);
+
+  // Deep link from global search / scan: ?view=<productId> opens its detail panel.
+  useEffect(() => {
+    const viewId = searchParams.get("view");
+    if (!viewId) return;
+    setDetailProductId(viewId);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!isFormVisible) return;
+    dispatch(gettingallSupplier({ page: 1, pageSize: 100 }));
+    dispatch(fetchWarehouses());
+  }, [dispatch, isFormVisible]);
 
   const validateField = (field, value, validator) => {
     const result = validator(value);
@@ -449,6 +652,24 @@ function Productpage({ readOnly = false }) {
     }));
     return result;
   };
+
+  const FIELD_RULES = {
+    name: (v) => validateTextInput(v, "Product name", { required: true, minLength: 2, maxLength: 150 }),
+    description: (v) => validateTextInput(v, "Description", { required: false, maxLength: 500, allowEmpty: true }),
+    company: (v) => validateTextInput(v, "Company", { required: false, maxLength: 120, allowEmpty: true }),
+    Category: (v) => validateTextInput(v, "Category", { required: true, maxLength: 80 }),
+    purchasePrice: (v) => validateNumberInput(v, "Purchase price", { min: 0, allowZero: true }),
+    tradePrice: (v) => validateNumberInput(v, "Trade price", { min: 0, allowZero: true }),
+    salePrice: (v) => validateNumberInput(v, "Sale price", { min: 0, allowZero: true }),
+  };
+  const bind = (field, value, setter) => ({
+    value,
+    onChange: (e) => {
+      setter(e.target.value);
+      validateField(field, e.target.value, FIELD_RULES[field]);
+    },
+    onBlur: (e) => validateField(field, e.target.value, FIELD_RULES[field]),
+  });
 
   const handleEditClick = (product) => {
     if (isReadOnlyMode) {
@@ -515,8 +736,8 @@ function Productpage({ readOnly = false }) {
     setIsCodeSubmitting(true);
     dispatch(addProductCode({ productId: codeProductId, codeData: payload }))
       .unwrap()
-      .then(() => {
-        toast.success("Code added");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Code added");
         setCodeForm({ ...emptyCode });
       })
       .catch((error) => toast.error(error || "Failed to add code"))
@@ -544,7 +765,7 @@ function Productpage({ readOnly = false }) {
     dispatch(generateProductCode({ productId: codeProductId, codeData: {} }))
       .unwrap()
       .then((result) => {
-        toast.success(`Barcode ${result.productCode?.code} generated`);
+        toast.success(result?.offlinePending ? "Request saved on this device; waiting to sync" : `Barcode ${result.productCode?.code} generated`);
       })
       .catch((error) => toast.error(error || "Failed to generate barcode"))
       .finally(() => setIsCodeGenerating(false));
@@ -617,7 +838,20 @@ function Productpage({ readOnly = false }) {
 
   const filteredRows = useMemo(() => {
     const normalizedQuery = productCodeQuery.trim().toLowerCase();
-    if (!normalizedQuery) return displayRows;
+    const baseRows = displayRows.filter((row) => {
+      if (categoryFilter) {
+        const catId = getId(row.product?.Category) ?? row.product?.categoryId ?? row.product?.Category;
+        if (String(catId) !== String(categoryFilter)) return false;
+      }
+      if (stockFilter) {
+        const qty = getRowQuantity(row);
+        if (stockFilter === "out" && qty > 0) return false;
+        if (stockFilter === "low" && !(qty > 0 && qty < (row.product?.reorderLevel ?? DEFAULT_LOW_STOCK))) return false;
+        if (stockFilter === "in" && qty <= 0) return false;
+      }
+      return true;
+    });
+    if (!normalizedQuery) return baseRows;
 
     const matchesSearch = ({ product, code }) => {
       const productName = String(product?.name || "").toLowerCase();
@@ -641,13 +875,13 @@ function Productpage({ readOnly = false }) {
       );
     };
 
-    const codeRows = displayRows.filter((row) => {
+    const codeRows = baseRows.filter((row) => {
       if (!row?.product) return false;
       return matchesSearch(row);
     });
 
     return codeRows;
-  }, [displayRows, productCodeQuery]);
+  }, [displayRows, productCodeQuery, categoryFilter, stockFilter]);
 
   const sortedRows = useMemo(
     () =>
@@ -814,6 +1048,29 @@ function Productpage({ readOnly = false }) {
     }
   };
 
+  // Plain CSV of the rows currently listed (respects the filters and search).
+  const handleDownloadCsv = () => {
+    const escapeCell = (value) => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+    const header = ["Code", "Product", "Category", "Stock", "Purchase", "Trade", "Sale"];
+    const lines = sortedRows.map((row) => [
+      row.code?.code || "",
+      row.product?.name || "",
+      row.product?.Category?.name || "",
+      getRowQuantity(row),
+      row.product?.purchasePrice ?? 0,
+      row.product?.tradePrice ?? 0,
+      row.product?.salePrice ?? 0,
+    ]);
+    const csv = [header, ...lines].map((cells) => cells.map(escapeCell).join(",")).join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "stock.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success("Stock list downloaded");
+  };
+
   const codeProduct = useMemo(
     () =>
       getallproduct.find((product) => getId(product) === codeProductId) || null,
@@ -821,874 +1078,588 @@ function Productpage({ readOnly = false }) {
   );
 
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Product Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search products by name, code, company, or category.
-                </p>
+    <div className="min-h-[92vh] bg-souq-page p-4 sm:p-5">
+      {/* KPI cards: totals follow the visible (filtered) rows */}
+      <section aria-label="Product totals" className={`mb-[15px] grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4 ${isFormVisible ? "hidden" : ""}`}>
+        {[
+          { label: "Total quantity", value: tableTotals.totalQuantity, money: false, accent: "teal", Icon: Package },
+          { label: "Purchase value", value: tableTotals.purchaseValue, money: true, accent: "blue", Icon: Receipt },
+          { label: "Trade value", value: tableTotals.tradeValue, money: true, accent: "violet", Icon: Tag },
+          { label: "Store value", value: tableTotals.storeValue, money: true, accent: "orange", Icon: Landmark },
+        ].map(({ label, value, money, accent, Icon }) => {
+          const style = PRODUCT_KPI_STYLES[accent];
+          return (
+            <div key={label} className="flex flex-col gap-3 rounded-card border p-4" style={{ borderColor: style.border, background: style.glow }}>
+              <div className="flex items-center gap-2.5 text-sm font-medium text-souq-ink">
+                <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl" style={{ background: style.wash }}>
+                  <Icon size={20} strokeWidth={2.1} color={style.hex} aria-hidden="true" />
+                </span>
+                {label}
               </div>
-            </div>
-
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {sortedRows.length} records shown
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-            <Inputfield
-              type="text"
-              value={productCodeQuery}
-              onChange={(e) => setProductCodeQuery(e.target.value)}
-              maxLength={120}
-              placeholder="Search by name, code, company, or category..."
-            />
-          </div>
-
-          <div className="flex items-end">
-            <Button
-              type="button"
-              onClick={handleDownloadStock}
-              variant="secondary"
-            >
-              <AiOutlineDownload size={18} />
-              Download Stock
-            </Button>
-          </div>
-
-          <div className="flex items-end">
-            <Button
-              type="button"
-              onClick={() => setShowFindScanner(true)}
-              variant="outline"
-            >
-              <FiCamera size={16} />
-              Scan to Find
-            </Button>
-          </div>
-
-          {canWrite && (
-            <div className="flex items-end">
-              <Button onClick={() => openForm()} variant="primary">
-                <IoMdAdd size={18} />
-                Create Product
-              </Button>
-            </div>
-          )}
-
-          {isReadOnlyMode && (
-            <div className="flex items-end">
-              <div className="inline-flex h-11 items-center rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-medium text-amber-700 shadow-sm">
-                Read-Only Mode
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* TABLE */}
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          {/* Loading State */}
-          {isallproductget ? (
-            <TableSkeleton rows={6} showFilters={false} />
-          ) : !Array.isArray(displayProducts) || filteredRows.length === 0 ? (
-            /* Empty State */
-            <div className="p-10 text-center">
-              <NoData
-                title="No Products Found"
-                description="Try adjusting filters or add a new product to get started."
-              />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1246px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-              >
-                <div
-                  className={`flex gap-2 ${sidebarOpen ? "w-max" : "w-full"}`}
-                >
-                  <table className="w-full text-sm border-collapse">
-                    <thead>
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold">#</th>
-                        <th className="px-5 py-4 font-semibold">Product</th>
-                        <th className="px-5 py-4 font-semibold">
-                          Product Code
-                        </th>
-                        <th className="px-5 py-4 font-semibold">Description</th>
-                        <th className="px-5 py-4 font-semibold ">Quantity</th>
-
-                        <th className="px-5 py-4 font-semibold">
-                          Purchase Price
-                        </th>
-                        <th className="px-5 py-4 font-semibold">Trade Price</th>
-                        <th className="px-5 py-4 font-semibold">Sale Price</th>
-                        <th className="px-5 py-4 font-semibold">Category</th>
-                        <th className="px-5 py-4 font-semibold">
-                          <DateSortHeader
-                            label="Date"
-                            direction={createdAtSort}
-                            onToggle={() =>
-                              setCreatedAtSort((prev) =>
-                                prev === "asc" ? "desc" : "asc",
-                              )
-                            }
-                          />
-                        </th>
-
-                        {!isReadOnlyMode && (
-                          <th
-                            className="px-5 py-4 font-semibold text-center sticky right-0 bg-slate-50 z-40"
-                            style={{
-                              boxShadow:
-                                "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                            }}
-                          >
-                            Actions
-                          </th>
-                        )}
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {sortedRows.map((row, index) => {
-                        const product = row.product;
-                        const code = row.code;
-                        const codeCount = Array.isArray(product.productCodes)
-                          ? product.productCodes.length
-                          : 0;
-                        const isCodeDelete = Boolean(code && codeCount > 1);
-                        return (
-                          <tr
-                            key={`${getId(product)}-${getId(code) || "no-code"}-${index}`}
-                            className="group border-b border-slate-100 bg-white transition-colors duration-150 hover:bg-blue-50/30"
-                          >
-                            <td className="px-5 py-4 text-xs font-medium text-slate-400">
-                              {index + 1}
-                            </td>
-
-                            <td className="px-5 py-4">
-                              <div className="font-medium text-slate-800">
-                                {product.name}
-                              </div>
-                              <div className="text-xs text-slate-500">
-                                {product.company || product.brand || "-"}
-                              </div>
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-700">
-                              {code ? (
-                                <div className="text-xs">
-                                  <CodeBadge>{code.code}</CodeBadge>{" "}
-                                  {code.variantName
-                                    ? ` • ${code.variantName}`
-                                    : ""}
-                                </div>
-                              ) : (
-                                "-"
-                              )}
-                            </td>
-                            <td className="px-5 py-4 text-slate-700">
-                              {product.description ?? "-"}
-                            </td>
-                            <td className="px-5 py-4 text-slate-700">
-                              {(() => {
-                                const quantity = getRowQuantity(row);
-                                return quantity > 0 ? (
-                                  <span className="inline-flex w-full items-center rounded-full  px-2.5 py-1 text-sm font-semibold text-teal-700">
-                                    {quantity}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center rounded-full border border-amber-100 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">
-                                    Out of stock
-                                  </span>
-                                );
-                              })()}
-                            </td>
-                            <td className="px-5 py-4 text-slate-700">
-                              Rs {product.purchasePrice ?? 0}
-                            </td>
-                            <td className="px-5 py-4 text-slate-700">
-                              Rs {product.tradePrice ?? 0}
-                            </td>
-                            <td className="px-5 py-4 text-slate-700">
-                              Rs {product.salePrice ?? 0}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-700">
-                              {product.Category?.name || "-"}
-                            </td>
-
-                            <td className="px-5 py-4 text-slate-600">
-                              <FormattedTime timestamp={product?.createdAt} />
-                            </td>
-
-                            {!isReadOnlyMode && (
-                              <td
-                                className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                                style={{
-                                  boxShadow:
-                                    "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                                }}
-                              >
-                                <div className="flex justify-center">
-                                  <div className="flex items-center justify-center gap-2 overflow-hidden">
-                                    {canWrite && (
-                                      <Tooltip content="Edit Product">
-                                        <Button
-                                          type="button"
-                                          onClick={() =>
-                                            handleEditClick(product)
-                                          }
-                                          size="sm"
-                                          className="metal-btn"
-                                          variant="info"
-                                        >
-                                          <MdEdit size={18} />
-                                        </Button>
-                                      </Tooltip>
-                                    )}
-                                    {canDelete && (
-                                      <ConfirmDialog
-                                        title={
-                                          <div className="flex flex-col gap-1 max-w-xs">
-                                            <span className="font-semibold text-red-600 text-sm">
-                                              {isCodeDelete
-                                                ? "Confirm Code Deletion"
-                                                : "Confirm Product Deletion"}
-                                            </span>
-                                            <span className="text-xs text-gray-600 leading-snug">
-                                              {isCodeDelete
-                                                ? "This action will permanently remove this code from inventory. This operation cannot be undone."
-                                                : "This action will permanently remove this product from inventory. This operation cannot be undone."}
-                                            </span>
-                                          </div>
-                                        }
-                                        okText="Delete"
-                                        cancelText="Cancel"
-                                        okButtonProps={{
-                                          danger: true,
-                                          className:
-                                            "font-semibold bg-red-50 hover:bg-red-100 border border-red-100",
-                                        }}
-                                        cancelButtonProps={{
-                                          className: "font-medium",
-                                        }}
-                                        placement="topRight"
-                                        onConfirm={() =>
-                                          handleRowDelete({
-                                            productId: getId(product),
-                                            codeId: getId(code),
-                                            codeCount,
-                                          })
-                                        }
-                                      >
-                                        <Tooltip content="Delete Product">
-                                          <Button
-                                            type="button"
-                                            variant="danger"
-                                            size="sm"
-                                            className="metal-btn"
-                                          >
-                                            <MdDelete size={18} />
-                                          </Button>
-                                        </Tooltip>
-                                      </ConfirmDialog>
-                                    )}
-
-                                    {canWrite && (
-                                      <Tooltip content="Manage Code">
-                                        <Button
-                                          type="button"
-                                          onClick={() =>
-                                            openCodeModal(getId(product))
-                                          }
-                                          size="sm"
-                                          className="metal-btn"
-                                          variant="orange"
-                                        >
-                                          <FaPalette size={16} />
-                                        </Button>
-                                      </Tooltip>
-                                    )}
-                                  </div>
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-
-                    <tfoot>
-                      <tr className="sticky z-20 bottom-0 bg-slate-50 border-t-2 border-slate-200 text-sm font-semibold text-slate-700">
-                        <td
-                          className="px-5 py-4 text-md text-teal-800"
-                          colSpan={4}
-                          // style={{
-                          //   background:
-                          //     "linear-gradient(135deg,rgb(203, 250, 246) 0%,rgb(182, 227, 247) 55%,rgb(201, 221, 251) 100%)",
-                          // }}
-                        >
-                          <div className="flex flex-col gap-1">
-                            <span className="font-bold uppercase">
-                              Grand Total
-                            </span>
-                            {/* <span className="text-sm text-cyan-50/95">
-                              {tableTotals.rowCount} rows,{" "}
-                              {tableTotals.uniqueProductIds.size} unique
-                              products
-                            </span> */}
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1 ">
-                            <span className="inline-flex w-fit items-center rounded-full border border-teal-200 bg-teal-50/90  px-3 py-1 text-base font-bold text-teal-800 shadow-sm">
-                              {tableTotals.totalQuantity.toLocaleString()}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-teal-700/80">
-                              Total Quantity
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-violet-200 bg-violet-50/90 px-3 py-1 text-base font-bold text-violet-800 shadow-sm">
-                              {formatCurrency(tableTotals.purchaseValue)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-violet-700/80">
-                              Purchase Value
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50/90 px-3 py-1 text-base font-bold text-amber-800 shadow-sm">
-                              {formatCurrency(tableTotals.tradeValue)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-amber-700/80">
-                              Trade Value
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-emerald-200 bg-emerald-50/90 px-3 py-1 text-base font-bold text-emerald-800 shadow-sm">
-                              {formatCurrency(tableTotals.storeValue)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-emerald-700/80">
-                              Store Value
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4 text-slate-600">
-                          {/* <div className="flex flex-col gap-1">
-                            <span className="text-xs font-bold uppercase tracking-[0.22em] text-slate-500">
-                              Inventory Snapshot
-                            </span>
-                            <span className="text-sm font-medium text-slate-700">
-                              Totals reflect the visible rows
-                            </span>
-                          </div> */}
-                        </td>
-
-                        <td className="px-5 py-4 text-slate-500">
-                          {/* <div className="flex flex-col gap-1">
-                            <span className="text-xs font-bold uppercase tracking-[0.22em] text-slate-400">
-                              Date
-                            </span>
-                            <span className="text-sm font-medium text-slate-600">
-                              Summary
-                            </span>
-                          </div> */}
-                        </td>
-
-                        {!isReadOnlyMode && (
-                          <td
-                            className="sticky right-0 z-20 bg-gray-50/80 px-4 py-4 text-center text-white"
-                            style={{
-                              boxShadow:
-                                "inset 8px 0 16px -8px rgba(166, 174, 192, 0.45)",
-                            }}
-                          >
-                            <div className="flex flex-col gap-1">
-                              {/* <span className="text-xs font-bold uppercase tracking-[0.22em] text-slate-300">
-                                Actions
-                              </span> */}
-                              <span className="text-sm font-semibold text-emerald-700/80">
-                                Summary
-                              </span>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    </tfoot>
-                  </table>
+              <div className="flex items-end justify-between gap-2">
+                <div className="text-[25px] font-semibold leading-none tracking-[-0.02em] text-souq-ink">
+                  {money && <span className="mr-1 text-sm font-medium tracking-normal text-souq-muted">Rs</span>}
+                  {Number(value || 0).toLocaleString()}
                 </div>
+                <span className="flex h-11 items-end gap-1.5" aria-hidden="true">
+                  {[14, 22, 32].map((h) => (
+                    <i key={h} className="block w-3.5 rounded-[5px]" style={{ height: h, background: style.hex + "40" }} />
+                  ))}
+                  <i className="block h-11 w-3.5 rounded-[5px]" style={{ background: "linear-gradient(180deg, " + style.hex + "99, " + style.hex + ")" }} />
+                </span>
               </div>
             </div>
+          );
+        })}
+      </section>
+
+      {/* Filters */}
+      <section aria-label="Filters" className={`souq-card mb-[15px] flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5 ${isFormVisible ? "!hidden" : ""}`}>
+        <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+          <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+          <input
+            type="search"
+            value={productCodeQuery}
+            onChange={(e) => setProductCodeQuery(e.target.value)}
+            maxLength={120}
+            aria-label="Search products"
+            placeholder="Search by name, code, company or category"
+            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
+          />
+        </label>
+        <select aria-label="Category" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="min-h-[48px] min-w-[150px] rounded-xl border border-souq-line bg-white px-3.5 text-sm font-medium text-souq-ink">
+          <option value="">All categories</option>
+          {(getallCategory || []).map((c) => (
+            <option key={getId(c)} value={getId(c)}>{c.name}</option>
+          ))}
+        </select>
+        <select aria-label="Stock level" value={stockFilter} onChange={(e) => setStockFilter(e.target.value)} className="min-h-[48px] min-w-[150px] rounded-xl border border-souq-line bg-white px-3.5 text-sm font-medium text-souq-ink">
+          <option value="">All stock levels</option>
+          <option value="out">Out of stock</option>
+          <option value="low">Low stock</option>
+          <option value="in">In stock</option>
+        </select>
+        <button type="button" onClick={() => setShowFindScanner(true)} className="flex min-h-[48px] items-center gap-2 rounded-xl border border-souq-line bg-white px-4 text-sm font-semibold text-souq-ink hover:border-souq-blue">
+          <Camera size={16} aria-hidden="true" /> Scan to find
+        </button>
+        <button type="button" onClick={handleDownloadStock} className="flex min-h-[48px] items-center gap-2 rounded-xl border border-souq-line bg-white px-4 text-sm font-semibold text-souq-ink hover:border-souq-blue">
+          <Download size={16} aria-hidden="true" /> Download stock
+        </button>
+        <button type="button" onClick={handleDownloadCsv} className="flex min-h-[48px] items-center gap-2 rounded-xl border border-souq-line bg-white px-4 text-sm font-semibold text-souq-ink hover:border-souq-blue">
+          <Download size={16} aria-hidden="true" /> CSV
+        </button>
+        {isReadOnlyMode && <span className="souq-pill souq-pill-amber">Read-only mode</span>}
+      </section>
+
+      {/* LIST */}
+      <section aria-label="Products" className={`souq-card !px-0 !pb-0 ${isFormVisible ? "!hidden" : ""}`}>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All products</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">
+              {sortedRows.length} {sortedRows.length === 1 ? "row" : "rows"} · totals above follow these filters ·{" "}
+              <button
+                type="button"
+                onClick={() => setCreatedAtSort((prev) => (prev === "asc" ? "desc" : "asc"))}
+                className="font-semibold text-souq-blue-ink hover:underline"
+                aria-label="Toggle date order"
+              >
+                {createdAtSort === "asc" ? "oldest first" : "newest first"}
+              </button>
+            </p>
+          </div>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => openForm()}
+              className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+            >
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+              Create product
+            </button>
           )}
         </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
+
+        {isallproductget ? (
+          <div className="border-t border-souq-divider p-4"><TableSkeleton rows={6} showFilters={false} /></div>
+        ) : !Array.isArray(displayProducts) || sortedRows.length === 0 ? (
+          <div className="border-t border-souq-divider p-10 text-center">
+            <NoData title="No Products Found" description="Try adjusting filters or add a new product to get started." />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <div className="min-w-[960px]">
+              <div className={`${PRODUCT_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                <span>Code</span>
+                <span>Product</span>
+                <span>Category</span>
+                <span>Stock</span>
+                <span>Purchase</span>
+                <span>Trade</span>
+                <span>Sale</span>
+                {!isReadOnlyMode && <span className="sr-only">Actions</span>}
+              </div>
+
+              {sortedRows.map((row, index) => {
+                const product = row.product;
+                const code = row.code;
+                const codeCount = Array.isArray(product.productCodes) ? product.productCodes.length : 0;
+                const isCodeDelete = Boolean(code && codeCount > 1);
+                const quantity = getRowQuantity(row);
+                const name = product.name;
+                const menuItems = [
+                  { label: "View details", icon: Eye, onClick: () => setDetailProductId(getId(product)) },
+                  canWrite && { label: "Edit product", icon: Pencil, onClick: () => handleEditClick(product) },
+                  canWrite && { label: "Manage codes", icon: Palette, onClick: () => openCodeModal(getId(product)) },
+                  canDelete && {
+                    label: isCodeDelete ? "Delete code" : "Delete product",
+                    icon: Trash2,
+                    danger: true,
+                    onClick: () => setDeleteTarget({ productId: getId(product), codeId: getId(code), codeCount, isCodeDelete, name }),
+                  },
+                ].filter(Boolean);
+
+                return (
+                  <div
+                    key={`${getId(product)}-${getId(code) || "no-code"}-${index}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`View details for ${name}`}
+                    onClick={() => setDetailProductId(getId(product))}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setDetailProductId(getId(product));
+                      }
+                    }}
+                    className={`${PRODUCT_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                  >
+                    <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                    <span>{code ? <span className="souq-code">{code.code}</span> : <span className="text-souq-muted">—</span>}</span>
+                    <span className="min-w-0">
+                      <span className="block font-semibold leading-[18px]">{name}</span>
+                      <span className="block truncate text-[12.5px] text-souq-muted">
+                        {code?.variantName || ""}
+                      </span>
+                    </span>
+                    <span className="text-souq-ink-soft">{product.Category?.name || "—"}</span>
+                    <span>
+                      {quantity <= 0 ? (
+                        <span className="souq-pill souq-pill-red"><PackageX aria-hidden="true" />Out of stock</span>
+                      ) : quantity < (product.reorderLevel ?? DEFAULT_LOW_STOCK) ? (
+                        <span className="flex items-center gap-2">
+                          <b className="font-semibold tabular-nums">{quantity}</b>
+                          <span className="souq-pill souq-pill-amber"><AlertTriangle aria-hidden="true" />Low stock</span>
+                        </span>
+                      ) : (
+                        <b className="font-semibold tabular-nums">{quantity.toLocaleString()}</b>
+                      )}
+                    </span>
+                    <span className="tabular-nums">Rs {Number(product.purchasePrice ?? 0).toLocaleString()}</span>
+                    <span className="tabular-nums">Rs {Number(product.tradePrice ?? 0).toLocaleString()}</span>
+                    <span className="font-semibold tabular-nums">Rs {Number(product.salePrice ?? 0).toLocaleString()}</span>
+                    {menuItems.length ? (
+                      <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                        <RowActionsMenu label={`Actions for ${name}`} items={menuItems} />
+                      </span>
+                    ) : <span />}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+          <span className="text-[12.5px] text-souq-muted">
+            {pagination.totalItems > 0
+              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} products`
+              : "No products yet"}
+          </span>
+          <TablePagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            pageSize={pagination.pageSize}
+            onPageChange={setCurrentPage}
+          />
+        </div>
+      </section>
+
+      <ProductDetailDrawer
+        productId={detailProductId}
+        open={detailProductId !== null}
+        onClose={() => setDetailProductId(null)}
+        canAdjust={canWrite && !isReadOnlyMode}
+        onEdit={
+          canWrite && !isReadOnlyMode
+            ? () => {
+                const target = (Array.isArray(getallproduct) ? getallproduct : []).find((p) => String(getId(p)) === String(detailProductId));
+                setDetailProductId(null);
+                if (target) handleEditClick(target);
+              }
+            : undefined
+        }
+        onAdjusted={() =>
+          dispatch(gettingallproducts({ page: currentPage, pageSize: PAGE_SIZE, sortDir: createdAtSort }))
+        }
       />
 
-      <DrawerPanel
-        open={isFormVisible}
-        title={selectedProduct ? "Edit Product" : "Create Product"}
-        onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[480px]"
-      >
-        <div className="p-6">
-          <form
-            onSubmit={selectedProduct ? handleEditSubmit : submitProduct}
-            className="space-y-4"
-          >
-            <div>
-              <label className="text-xs font-medium text-slate-600">Name</label>
-              <Inputfield
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setName(value);
-                  validateField("name", value, (current) =>
-                    validateTextInput(current, "Product name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 150,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("name", e.target.value, (current) =>
-                    validateTextInput(current, "Product name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 150,
-                    }),
-                  )
-                }
-                maxLength={150}
-                required
-              />
-              {errors.name && (
-                <p className="mt-1 text-sm text-red-500">{errors.name}</p>
-              )}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title={deleteTarget?.isCodeDelete ? "Delete this code?" : "Delete this product?"}
+        description={
+          deleteTarget?.isCodeDelete
+            ? `This permanently removes the code from “${deleteTarget?.name}”. This can't be undone.`
+            : `This permanently removes “${deleteTarget?.name}” from inventory. This can't be undone.`
+        }
+        confirmText={deleteTarget?.isCodeDelete ? "Delete code" : "Delete product"}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          handleRowDelete(target);
+        }}
+      />
+
+      {/* CREATE / EDIT PRODUCT (page mode, replaces the list while open) */}
+      {isFormVisible && (
+        <form
+          onSubmit={selectedProduct ? handleEditSubmit : submitProduct}
+          className="flex flex-col gap-[15px]"
+          noValidate={false}
+        >
+          <section className="souq-card">
+            <div className="-mx-[22px] -mt-0.5 mb-[18px] border-b border-souq-divider px-[22px] pb-3.5">
+              <h2 className="text-base font-semibold leading-[22px]">Product details</h2>
+              <p className="mt-[3px] text-[12.5px] text-souq-muted">Name, company and category</p>
             </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Description
-              </label>
-              <Inputfield
-                type="text"
-                value={description}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setDescription(value);
-                  validateField("description", value, (current) =>
-                    validateTextInput(current, "Description", {
-                      required: false,
-                      maxLength: 500,
-                      allowEmpty: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("description", e.target.value, (current) =>
-                    validateTextInput(current, "Description", {
-                      required: false,
-                      maxLength: 500,
-                      allowEmpty: true,
-                    }),
-                  )
-                }
-                maxLength={500}
-              />
-              {errors.description && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.description}
+            <div className="grid gap-4 md:grid-cols-6">
+              <div className="md:col-span-3">
+                <label htmlFor="p-name" className={FORM_LABEL}>Name <span className="text-[#EE4445]">*</span></label>
+                <input id="p-name" type="text" placeholder="e.g. Dining Table" className={FORM_FIELD} maxLength={150} required {...bind("name", name, setName)} />
+                {errors.name && <p className="souq-field-error">{errors.name}</p>}
+              </div>
+              <div className="md:col-span-3">
+                <label htmlFor="p-company" className={FORM_LABEL}>Company <span className="text-[#EE4445]">*</span></label>
+                <input id="p-company" type="text" placeholder="Brand or manufacturer" className={FORM_FIELD} maxLength={120} required {...bind("company", company, setCompany)} />
+                {errors.company && <p className="souq-field-error">{errors.company}</p>}
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="p-category" className={FORM_LABEL}>Category <span className="text-[#EE4445]">*</span></label>
+                <select id="p-category" className={FORM_FIELD} value={Category} {...bind("Category", Category, setCategory)}>
+                  <option value="">Select category</option>
+                  {getallCategory?.map((c) => (
+                    <option key={getId(c)} value={getId(c)}>{c.name}</option>
+                  ))}
+                </select>
+                {errors.Category && <p className="souq-field-error">{errors.Category}</p>}
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="p-unit" className={FORM_LABEL}>Unit</label>
+                <select id="p-unit" className={FORM_FIELD} value={unit} onChange={(e) => setUnit(e.target.value)}>
+                  {[...new Set([unit, ...UNIT_OPTIONS])].map((u) => (
+                    <option key={u} value={u}>{u}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label htmlFor="p-vendor" className={FORM_LABEL}>Main vendor <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <select id="p-vendor" className={FORM_FIELD} value={vendorId} onChange={(e) => setVendorId(e.target.value)}>
+                  <option value="">None</option>
+                  {(getallSupplier || []).map((v) => (
+                    <option key={getId(v)} value={getId(v)}>{v.name}</option>
+                  ))}
+                </select>
+              </div>
+              {!selectedProduct && (
+                <div className="md:col-span-3">
+                  <label htmlFor="p-code" className={FORM_LABEL}>Product code <span className="font-normal text-souq-muted">(Optional)</span></label>
+                  <input id="p-code" type="text" maxLength={60} placeholder="e.g. EL-14 or scan the barcode" className={FORM_FIELD} value={newProductCode} onChange={(e) => setNewProductCode(e.target.value)} />
+                  {variantsOn && <p className="mt-1 text-xs text-souq-muted">Used as the start of each variant code</p>}
+                </div>
+              )}
+              <div className={selectedProduct ? "md:col-span-6" : "md:col-span-3"}>
+                <label htmlFor="p-reorder" className={FORM_LABEL}>Low-stock level <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <input id="p-reorder" type="number" min="0" step="1" placeholder={String(DEFAULT_LOW_STOCK)} className={FORM_FIELD} value={reorderLevel} onChange={(e) => setReorderLevel(e.target.value)} />
+                <p className="mt-1 text-xs text-souq-muted">Warn when stock falls below this. Left empty, it uses {DEFAULT_LOW_STOCK}</p>
+              </div>
+              <div className="md:col-span-6">
+                <label htmlFor="p-desc" className={FORM_LABEL}>Description <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <input id="p-desc" type="text" placeholder="Short description" className={FORM_FIELD} maxLength={500} {...bind("description", description, setDescription)} />
+                {errors.description && <p className="souq-field-error">{errors.description}</p>}
+              </div>
+            </div>
+
+            <div className="souq-overline my-5">Pricing</div>
+            <div className="grid gap-4 md:grid-cols-3">
+              {[
+                ["purchasePrice", "Purchase price (Rs)", purchasePrice, setPurchasePrice],
+                ["tradePrice", "Trade price (Rs)", tradePrice, setTradePrice],
+                ["salePrice", "Sale price (Rs)", salePrice, setSalePrice],
+              ].map(([field, label, value, setter]) => (
+                <div key={field}>
+                  <label htmlFor={`p-${field}`} className={FORM_LABEL}>{label}</label>
+                  <input id={`p-${field}`} type="number" min="0" step="0.01" className={FORM_FIELD} {...bind(field, value, setter)} />
+                  {errors[field] && <p className="souq-field-error">{errors[field]}</p>}
+                </div>
+              ))}
+            </div>
+            <p className="mt-3 text-xs text-souq-muted">Prices for this product.</p>
+          </section>
+
+          {!selectedProduct && (
+            <section className="souq-card">
+              <div className="-mx-[22px] -mt-0.5 mb-[18px] flex items-center justify-between gap-3 border-b border-souq-divider px-[22px] pb-3.5">
+                <div>
+                  <h2 className="text-base font-semibold leading-[22px]">Variants</h2>
+                  <p className="mt-[3px] text-[12.5px] text-souq-muted">
+                    {variantsOn && variantOpts.some((o) => o.vals.length)
+                      ? variantOpts.filter((o) => o.vals.length).map((o) => (o.name || "Option") + " (" + o.vals.length + ")").join(" × ") + " = " + variantOpts.filter((o) => o.vals.length).reduce((a, o) => a * o.vals.length, 1) + " variants"
+                      : "Does this product come in colours, sizes or other options?"}
+                  </p>
+                </div>
+                <label className="flex cursor-pointer items-center gap-2.5 text-[13px] font-semibold text-souq-ink">
+                  This product has variants
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={variantsOn}
+                    onClick={() => setVariantsOn((v) => !v)}
+                    className={"relative h-[26px] w-[46px] rounded-full transition " + (variantsOn ? "bg-souq-primary" : "bg-[#D5DAE0]")}
+                  >
+                    <i className={"absolute top-[3px] h-5 w-5 rounded-full bg-white shadow transition-all " + (variantsOn ? "left-[23px]" : "left-[3px]")} />
+                  </button>
+                </label>
+              </div>
+
+              {!variantsOn ? (
+                <p className="text-[13px] text-souq-muted">
+                  Turn this on if the product has options such as Color or Size. Each combination becomes its own code with its own stock.
                 </p>
-              )}
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Company
-              </label>
-              <Inputfield
-                type="text"
-                value={company}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setCompany(value);
-                  validateField("company", value, (current) =>
-                    validateTextInput(current, "Company", {
-                      required: false,
-                      maxLength: 120,
-                      allowEmpty: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("company", e.target.value, (current) =>
-                    validateTextInput(current, "Company", {
-                      required: false,
-                      maxLength: 120,
-                      allowEmpty: true,
-                    }),
-                  )
-                }
-                maxLength={120}
-                required
-              />
-              {errors.company && (
-                <p className="mt-1 text-sm text-red-500">{errors.company}</p>
-              )}
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Category
-              </label>
-              <SelectDropdown
-                value={Category}
-                onChange={(value) => {
-                  setCategory(value);
-                  validateField("Category", value, (current) =>
-                    validateTextInput(current, "Category", {
-                      required: true,
-                      maxLength: 80,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("Category", e.target.value, (current) =>
-                    validateTextInput(current, "Category", {
-                      required: true,
-                      maxLength: 80,
-                    }),
-                  )
-                }
-                placeholder="Select Category"
-              >
-                {getallCategory?.map((c) => (
-                  <option key={getId(c)} value={getId(c)}>
-                    {c.name}
-                  </option>
-                ))}
-              </SelectDropdown>
-              {errors.Category && (
-                <p className="mt-1 text-sm text-red-500">{errors.Category}</p>
-              )}
-            </div>
+              ) : (
+                <div className="space-y-4">
+                  {variantOpts.map((opt, i) => (
+                    <div key={i} className="grid items-start gap-4 md:grid-cols-[minmax(160px,1fr)_minmax(0,2.4fr)_44px]">
+                      <div>
+                        <label className={FORM_LABEL}>Option <span className="text-[#EE4445]">*</span></label>
+                        <input type="text" className={FORM_FIELD} placeholder="e.g. Color" maxLength={40} value={opt.name} onChange={(e) => updateVariantOpt(i, { name: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className={FORM_LABEL}>Value <span className="text-[#EE4445]">*</span></label>
+                        <div className="flex min-h-[48px] flex-wrap items-center gap-1.5 rounded-xl border border-souq-line bg-white px-2.5 py-1.5 focus-within:border-souq-teal">
+                          {opt.vals.map((v, k) => (
+                            <span key={v} className="flex items-center gap-1 rounded-lg bg-souq-control px-2.5 py-1 text-[13px] font-medium text-souq-ink">
+                              {v}
+                              <button type="button" aria-label={"Remove " + v} onClick={() => updateVariantOpt(i, { vals: opt.vals.filter((_, idx) => idx !== k) })} className="text-souq-muted hover:text-souq-ink">×</button>
+                            </span>
+                          ))}
+                          <input
+                            type="text"
+                            value={opt.draft}
+                            placeholder="Enter values separated by comma"
+                            onChange={(e) => updateVariantOpt(i, { draft: e.target.value })}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === ",") {
+                                e.preventDefault();
+                                commitVariantDraft(i);
+                              } else if (e.key === "Backspace" && !opt.draft && opt.vals.length) {
+                                updateVariantOpt(i, { vals: opt.vals.slice(0, -1) });
+                              }
+                            }}
+                            onBlur={() => opt.draft.trim() && commitVariantDraft(i)}
+                            className="min-w-[160px] flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Remove option"
+                        onClick={() => {
+                          setVariantOpts((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== i) : [emptyOption()]));
+                          setVariantRows([]);
+                        }}
+                        className="mt-[26px] flex h-11 w-11 items-center justify-center rounded-xl border border-souq-line bg-white text-souq-ink-soft hover:border-[#EE4445] hover:text-[#EE4445]"
+                      >
+                        <X size={18} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
 
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Purchase Price
-              </label>
-              <Inputfield
-                type="number"
-                value={purchasePrice}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPurchasePrice(value);
-                  validateField("purchasePrice", value, (current) =>
-                    validateNumberInput(current, "Purchase price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("purchasePrice", e.target.value, (current) =>
-                    validateNumberInput(current, "Purchase price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  )
-                }
-                min="0"
-                step="0.01"
-              />
-              {errors.purchasePrice && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.purchasePrice}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Trade Price
-              </label>
-              <Inputfield
-                type="number"
-                value={tradePrice}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setTradePrice(value);
-                  validateField("tradePrice", value, (current) =>
-                    validateNumberInput(current, "Trade price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("tradePrice", e.target.value, (current) =>
-                    validateNumberInput(current, "Trade price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  )
-                }
-                min="0"
-                step="0.01"
-              />
-              {errors.tradePrice && (
-                <p className="mt-1 text-sm text-red-500">{errors.tradePrice}</p>
-              )}
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-600">
-                Sale Price
-              </label>
-              <Inputfield
-                type="number"
-                value={salePrice}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setSalePrice(value);
-                  validateField("salePrice", value, (current) =>
-                    validateNumberInput(current, "Sale price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("salePrice", e.target.value, (current) =>
-                    validateNumberInput(current, "Sale price", {
-                      min: 0,
-                      allowZero: true,
-                    }),
-                  )
-                }
-                min="0"
-                step="0.01"
-              />
-              {errors.salePrice && (
-                <p className="mt-1 text-sm text-red-500">{errors.salePrice}</p>
-              )}
-            </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button type="button" onClick={() => setVariantOpts((prev) => [...prev, emptyOption()])} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-dashed border-souq-line px-4 text-sm font-semibold text-souq-ink hover:border-souq-blue">
+                      <Plus size={16} aria-hidden="true" /> Add more variant
+                    </button>
+                    <button type="button" onClick={generateVariants} className="flex min-h-[44px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand hover:brightness-95">
+                      <Layers size={16} aria-hidden="true" /> Save options
+                    </button>
+                  </div>
 
-            <LoadingButton
-              type="submit"
-              loading={isFormSubmitting}
-              loadingText={selectedProduct ? "Updating..." : "Creating..."}
-              className="mt-4 h-12 w-full rounded-xl bg-teal-700 text-white shadow-sm hover:bg-teal-600"
-            >
-              {selectedProduct ? "Update Product" : "Create Product"}
-            </LoadingButton>
-          </form>
-        </div>
-      </DrawerPanel>
+                  {variantRows.length > 0 && (
+                    <div>
+                      <div className="souq-overline mb-3">Variants · {variantRows.length}</div>
+                      <div className="mb-3 max-w-[320px]">
+                        <label htmlFor="v-wh" className={FORM_LABEL}>Opening stock warehouse <span className="font-normal text-souq-muted">(Optional)</span></label>
+                        <select id="v-wh" className={FORM_FIELD} value={openingWarehouse} onChange={(e) => setOpeningWarehouse(e.target.value)}>
+                          <option value="">None</option>
+                          {(warehouses || []).map((w) => (
+                            <option key={getId(w)} value={getId(w)}>{w.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="overflow-x-auto rounded-xl border border-souq-line">
+                        <div className="min-w-[520px]">
+                          <div className="grid grid-cols-[minmax(160px,1.4fr)_minmax(140px,1fr)_100px_44px] gap-3 bg-souq-subtle px-3.5 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-souq-muted">
+                            <span>Variant</span><span>Code</span><span>Qty</span><span className="sr-only">Remove</span>
+                          </div>
+                          {variantRows.map((row, i) => (
+                            <div key={row.key} className="grid grid-cols-[minmax(160px,1.4fr)_minmax(140px,1fr)_100px_44px] items-center gap-3 border-t border-souq-divider px-3.5 py-2.5">
+                              <span className="min-w-0">
+                                <b className="block text-[13.5px] font-semibold text-souq-ink">{row.label}</b>
+                                <span className="block truncate text-xs text-souq-muted">{variantOpts.map((o) => o.name).join(" / ")}</span>
+                              </span>
+                              <input type="text" aria-label={"Code for " + row.label} maxLength={60} className={FORM_FIELD} value={row.code} onChange={(e) => setVariantRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, code: e.target.value } : r)))} />
+                              <input type="number" min="0" step="1" aria-label={"Quantity for " + row.label} className={FORM_FIELD} value={row.qty} onChange={(e) => setVariantRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, qty: e.target.value } : r)))} />
+                              <button type="button" aria-label={"Remove " + row.label} onClick={() => setVariantRows((prev) => prev.filter((_, idx) => idx !== i))} className="flex h-10 w-10 items-center justify-center rounded-xl text-souq-ink-soft hover:bg-souq-hover hover:text-[#EE4445]">
+                                <X size={16} aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <p className="mt-2 text-xs text-souq-muted">All variants share the prices above. Each one has its own code and stock.</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
-      {isCodeModalOpen && (
-        <div
-          className="fixed inset-0 bg-black/40 z-[60]"
-          onClick={closeCodeModal}
-        />
+          {!selectedProduct && !variantsOn && (
+            <section className="souq-card">
+              <div className="-mx-[22px] -mt-0.5 mb-[18px] border-b border-souq-divider px-[22px] pb-3.5">
+                <h2 className="text-base font-semibold leading-[22px]">Opening stock <span className="font-normal text-souq-muted">(Optional)</span></h2>
+                <p className="mt-[3px] text-[12.5px] text-souq-muted">Stock you already have on the shelf. Needs a product code above.</p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="p-open-wh" className={FORM_LABEL}>Warehouse</label>
+                  <select id="p-open-wh" className={FORM_FIELD} value={openingWarehouse} onChange={(e) => setOpeningWarehouse(e.target.value)}>
+                    <option value="">None</option>
+                    {(warehouses || []).map((w) => (
+                      <option key={getId(w)} value={getId(w)}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="p-open-qty" className={FORM_LABEL}>Quantity</label>
+                  <input id="p-open-qty" type="number" min="0" step="1" className={FORM_FIELD} value={openingQty} onChange={(e) => setOpeningQty(e.target.value)} />
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div className="souq-card flex flex-wrap items-center justify-end gap-3 !px-[22px] !py-3.5">
+            <button type="button" onClick={closeForm} className="min-h-[48px] rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">
+              Cancel
+            </button>
+            <Button type="submit" loading={isFormSubmitting} loadingText={selectedProduct ? "Updating..." : "Creating..."} variant="primary" size="lg">
+              <Check size={16} aria-hidden="true" />
+              {selectedProduct ? "Update product" : "Create product"}
+            </Button>
+          </div>
+        </form>
       )}
 
       {isCodeModalOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-souq-ink/40" onClick={closeCodeModal} aria-hidden="true" />
           <div
-            className="w-full max-w-4xl max-h-[90vh] bg-white rounded-lg shadow-xl border flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Manage codes"
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-card border border-souq-line bg-white shadow-[0_24px_60px_rgba(28,48,62,0.22)]"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-800">
-                  Manage Codes
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {codeProduct?.name || "Product"}{" "}
-                  {codeProduct?.company || codeProduct?.brand
-                    ? `• ${codeProduct?.company || codeProduct?.brand}`
-                    : ""}
+            <div className="flex items-center justify-between gap-3 border-b border-souq-divider px-6 py-4">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-souq-ink">Manage codes</h2>
+                <p className="truncate text-[12.5px] text-souq-muted">
+                  {codeProduct?.name || "Product"}
+                  {codeProduct?.company || codeProduct?.brand ? ` · ${codeProduct?.company || codeProduct?.brand}` : ""}
                 </p>
               </div>
-              <Button onClick={closeCodeModal} variant="outline">
-                Close
-              </Button>
+              <button type="button" onClick={closeCodeModal} aria-label="Close" className="flex h-11 w-11 items-center justify-center rounded-xl border border-souq-line bg-white text-souq-ink-soft hover:border-souq-blue">
+                <X size={20} aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="p-5 space-y-4 flex-1 min-h-0 overflow-y-auto">
-              <div className="border rounded-lg p-4 bg-slate-50">
-                <h4 className="text-sm font-semibold mb-3">Add New Code</h4>
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-600">
-                      Shade Code
-                    </label>
-                    <Button
-                      type="button"
-                      onClick={() => setShowAddCodeScanner(true)}
-                      variant="outline"
-                      size="sm"
-                      className="!gap-1.5"
-                    >
-                      <FiCamera size={12} /> Scan
-                    </Button>
-                  </div>
-                  <Inputfield
-                    type="text"
-                    value={codeForm.code}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setCodeForm((prev) => ({
-                        ...prev,
-                        code: value,
-                      }));
-                      validateField("code", value, (current) =>
-                        validateTextInput(current, "Shade code", {
-                          required: true,
-                          minLength: 1,
-                          maxLength: 60,
-                        }),
-                      );
-                    }}
-                    onBlur={(e) =>
-                      validateField("code", e.target.value, (current) =>
-                        validateTextInput(current, "Shade code", {
-                          required: true,
-                          minLength: 1,
-                          maxLength: 60,
-                        }),
-                      )
-                    }
-                    maxLength={60}
-                  />
-                  {errors.code && (
-                    <p className="mt-1 text-xs text-red-500">{errors.code}</p>
-                  )}
+            <div className="min-h-0 flex-1 space-y-[15px] overflow-y-auto p-6">
+              <div className="rounded-2xl border border-souq-line p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <label htmlFor="shade-code" className="text-sm font-semibold text-souq-ink">Add new code</label>
+                  <button type="button" onClick={() => setShowAddCodeScanner(true)} className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-souq-line bg-white px-3.5 text-[13px] font-semibold text-souq-ink hover:border-souq-blue">
+                    <Camera size={14} aria-hidden="true" /> Scan
+                  </button>
                 </div>
-                <div className="mt-2 flex gap-2">
-                  <Button
-                    type="button"
-                    onClick={handleAddCode}
-                    loading={isCodeSubmitting}
-                    loadingText="Adding..."
-                    variant="primary"
-                    className="flex-1"
-                  >
-                    Add Code
+                <input
+                  id="shade-code"
+                  type="text"
+                  className={FORM_FIELD}
+                  value={codeForm.code}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setCodeForm((prev) => ({ ...prev, code: value }));
+                    validateField("code", value, (current) => validateTextInput(current, "Shade code", { required: true, minLength: 1, maxLength: 60 }));
+                  }}
+                  onBlur={(e) => validateField("code", e.target.value, (current) => validateTextInput(current, "Shade code", { required: true, minLength: 1, maxLength: 60 }))}
+                  maxLength={60}
+                  placeholder="Shade code"
+                />
+                {errors.code && <p className="souq-field-error">{errors.code}</p>}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button type="button" onClick={handleAddCode} loading={isCodeSubmitting} loadingText="Adding..." variant="primary" className="flex-1">
+                    Add code
                   </Button>
-                  <Button
-                    type="button"
-                    onClick={handleGenerateCode}
-                    loading={isCodeGenerating}
-                    loadingText="Generating..."
-                    variant="outline"
-                    className="flex-1"
-                  >
-                    <FiCamera size={14} /> Generate Barcode
+                  <Button type="button" onClick={handleGenerateCode} loading={isCodeGenerating} loadingText="Generating..." variant="outline" className="flex-1">
+                    <Barcode size={16} aria-hidden="true" /> Generate barcode
                   </Button>
                 </div>
-                <p className="mt-2 text-xs text-slate-500">
-                  No barcode on the product yet? Generate one here, then print
-                  and stick a label on the item.
+                <p className="mt-2 text-xs text-souq-muted">
+                  No barcode on the product yet? Generate one here, then print and stick a label on the item.
                 </p>
               </div>
-              <div className="border rounded-lg bg-slate-50 p-4 flex flex-col min-h-0">
+
+              <div className="rounded-2xl border border-souq-line p-4">
                 <div className="mb-3 flex items-center justify-between">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Shade Codes
-                  </div>
+                  <h3 className="text-sm font-semibold text-souq-ink">Shade codes</h3>
                   {codeProduct?.productCodes?.length ? (
-                    <Button
-                      type="button"
-                      onClick={handlePrintAllLabels}
-                      variant="outline"
-                      size="sm"
-                      className="!gap-1.5"
-                    >
-                      <FiPrinter size={14} /> Print All Labels
-                    </Button>
+                    <button type="button" onClick={handlePrintAllLabels} className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-souq-line bg-white px-3.5 text-[13px] font-semibold text-souq-ink hover:border-souq-blue">
+                      <Printer size={14} aria-hidden="true" /> Print all labels
+                    </button>
                   ) : null}
                 </div>
-
                 {codeProduct?.productCodes?.length ? (
-                  <div className="grid grid-cols-1 gap-3 pr-1 sm:grid-cols-2 lg:grid-cols-4">
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     {codeProduct.productCodes.map((code) => (
-                      <div
-                        key={getId(code)}
-                        className="group relative rounded-lg bg-gradient-to-br from-white to-slate-100 
-          p-4 shadow-sm hover:shadow-xl transition-all duration-300 
-          hover:-translate-y-1 border border-slate-200 
-          flex flex-col justify-between"
-                      >
+                      <li key={getId(code)} className="flex flex-col justify-between rounded-2xl border border-souq-line bg-souq-subtle p-3.5">
                         <div className="flex flex-col items-center text-center">
-                          <div className="mb-2 text-xs text-slate-500">
-                            Shade Code
-                          </div>
-
+                          <span className="mb-2 text-xs text-souq-muted">Shade code</span>
                           <CodeBadge>{code.code}</CodeBadge>
                         </div>
-
-                        <div className="mt-4 flex gap-2 border-t border-slate-200 pt-4">
-                          <Button
-                            onClick={() => handlePrintLabel(code)}
-                            variant="outline"
-                            className="flex flex-1 items-center justify-center gap-1 text-xs font-semibold"
-                          >
-                            <FiPrinter size={14} /> Print
-                          </Button>
-                          <Button
-                            onClick={() => handleDeleteCode(getId(code))}
-                            variant="danger"
-                            className="flex flex-1 items-center justify-center gap-1
-              bg-red-200 text-red-600 hover:bg-red-300
-              text-xs font-semibold"
-                          >
-                            <IoMdTrash size={16} /> Delete
-                          </Button>
+                        <div className="mt-4 flex gap-2 border-t border-souq-line pt-3">
+                          <button type="button" onClick={() => handlePrintLabel(code)} className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-souq-line bg-white text-[13px] font-semibold text-souq-ink hover:border-souq-blue">
+                            <Printer size={14} aria-hidden="true" /> Print
+                          </button>
+                          <button type="button" onClick={() => handleDeleteCode(getId(code))} className="flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#FDECEE] text-[13px] font-semibold text-[#C0243B] hover:brightness-95">
+                            <Trash2 size={14} aria-hidden="true" /> Delete
+                          </button>
                         </div>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 ) : (
-                  <div className="text-sm text-slate-500 py-6 text-center">
-                    No codes yet for this product.
-                  </div>
+                  <p className="py-6 text-center text-sm text-souq-muted">No codes yet for this product.</p>
                 )}
               </div>
             </div>

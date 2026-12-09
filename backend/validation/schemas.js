@@ -117,7 +117,9 @@ const customerBody = Joi.object({
   name: anyText.required(),
   contactInfo: Joi.object({
     phone: optionalText.required(),
-    address: anyText.required(),
+    address: optionalText.optional(),
+    city: optionalText.optional(),
+    email: optionalText.optional(),
   })
     .required()
     .unknown(true),
@@ -130,6 +132,8 @@ const customerUpdateBody = Joi.object({
   contactInfo: Joi.object({
     phone: optionalText.optional(),
     address: optionalText.optional(),
+    city: optionalText.optional(),
+    email: optionalText.optional(),
   })
     .optional()
     .unknown(true),
@@ -176,6 +180,13 @@ const supplierUpdateBody = Joi.object({
 const inventoryBody = Joi.object({
   productCode: positiveId.required(),
   quantity: Joi.number().integer().min(0).required(),
+}).unknown(true);
+
+const inventoryAdjustBody = Joi.object({
+  productCodeId: positiveId.required(),
+  warehouseId: positiveId.required(),
+  quantityDelta: Joi.number().not(0).required(),
+  reason: anyText.required(),
 }).unknown(true);
 
 const stockTransactionBody = Joi.object({
@@ -365,6 +376,10 @@ const companyInfoBody = Joi.object({
   companyName: optionalText.optional(),
   companyDescription: optionalText.optional(),
   companyLogo: optionalText.optional(),
+  phone: optionalText.optional(),
+  address: optionalText.optional(),
+  taxRate: nonNegativeNumber.optional(),
+  openingBalance: Joi.number().optional(),
 })
   .min(1)
   .unknown(true);
@@ -380,11 +395,32 @@ const reportsToBody = Joi.object({
 const warehouseBody = Joi.object({
   name: anyText.required(),
   code: anyText.required(),
+  city: optionalText.optional(),
+  address: optionalText.optional(),
+  managerUserId: positiveId.allow(null).optional(),
+}).unknown(true);
+
+const transferBody = Joi.object({
+  fromWarehouseId: positiveId.required(),
+  toWarehouseId: positiveId.required(),
+  notes: optionalText.optional(),
+  lines: Joi.array()
+    .items(
+      Joi.object({
+        productCodeId: positiveId.required(),
+        quantity: Joi.number().positive().required(),
+      }).unknown(true),
+    )
+    .min(1)
+    .required(),
 }).unknown(true);
 
 const warehouseUpdateBody = Joi.object({
   name: anyText.optional(),
   code: anyText.optional(),
+  city: optionalText.optional(),
+  address: optionalText.optional(),
+  managerUserId: positiveId.allow(null).optional(),
   is_active: Joi.boolean().optional(),
 })
   .min(1)
@@ -483,6 +519,7 @@ module.exports = {
   invoiceBody,
   invoiceUpdateBody,
   inventoryBody,
+  inventoryAdjustBody,
   ledgerParam,
   locationBody,
   locationUpdateBody,
@@ -505,6 +542,7 @@ module.exports = {
   supplierBody,
   supplierUpdateBody,
   warehouseBody,
+  transferBody,
   warehouseUpdateBody,
   warehouseAccessBody,
   createReceiptBody,

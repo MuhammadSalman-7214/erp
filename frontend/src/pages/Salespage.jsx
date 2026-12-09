@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { IoMdAdd, IoMdRefresh } from "react-icons/io";
-import { MdDelete, MdEdit } from "react-icons/md";
-import { FiCamera } from "react-icons/fi";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { jsPDF } from "jspdf";
 import { autoTable } from "jspdf-autotable";
 import FormattedTime from "../lib/FormattedTime";
-import { CgSoftwareDownload } from "react-icons/cg";
-import { IoMdSearch } from "react-icons/io";
 import BarcodeScannerModal from "../Components/BarcodeScannerModal";
 import BarcodeAssignModal from "../Components/BarcodeAssignModal";
 import { lookupProductCodeByCode } from "../lib/barcodeApi";
@@ -16,10 +12,10 @@ import {
   CreateSales,
   gettingallSales,
   EditSales,
+  DeleteSales,
 } from "../features/salesSlice";
 import toast from "react-hot-toast";
 import { gettingallproducts } from "../features/productSlice";
-import { PiInvoiceBold } from "react-icons/pi";
 import NoData from "../Components/NoData";
 import { createCustomer, getAllCustomers } from "../features/customerSlice";
 import axiosInstance from "../lib/axios";
@@ -27,27 +23,26 @@ import {
   buildInvoicePrintHtml,
   combineInvoicePagesHtml,
 } from "../lib/invoicePrintTemplate";
-import DrawerPanel from "../Components/DrawerPanel";
-import LoadingButton from "../Components/LoadingButton";
 import useKeyboardDropdown from "../hooks/useKeyboardDropdown";
 import {
   formatDateLabel,
   formatDateTimeLabel,
   getDateTimestamp,
 } from "../lib/dateFormat";
-import DateSortHeader from "../Components/DateSortHeader";
 import { sortByDateValue } from "../lib/dateFormat";
 import { validateNumberInput, validateTextInput } from "../lib/formValidation";
 import {
   Button,
-  ConfirmDialog,
-  Inputfield,
-  SelectDropdown,
-  Tooltip,
 } from "../UI";
-import { AiOutlineDownload } from "react-icons/ai";
 import { useCompanyBranding } from "../hooks/useCompanyBranding";
 import TablePagination from "../UI/TablePagination";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import ConfirmModal from "../Components/ConfirmModal";
+import { useRolePermissions } from "../hooks/useRolePermissions";
+import SaleViewDrawer from "../Components/SaleViewDrawer";
+import { fetchWarehouses } from "../features/warehouseSlice";
+import { Camera, Eye, Trash2, Check, CircleDot, Clock, CreditCard, Download, Landmark, Package, Pencil, Plus, Printer, Receipt, RotateCcw, Search, X } from "lucide-react";
+import { usePageHeader } from "../lib/pageHeader";
 
 const sanitizeFileName = (value) =>
   String(value || "invoice")
@@ -95,13 +90,36 @@ const loadLogoDataUrl = async (url) => {
   }
 };
 
+const FORM_LABEL = "mb-1.5 block text-[13px] font-medium text-souq-ink";
+const FORM_FIELD =
+  "min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)] disabled:bg-souq-subtle disabled:text-souq-muted";
+const CART_GRID =
+  "grid grid-cols-[minmax(160px,1fr)_88px_104px_112px_44px] gap-3 px-[22px]";
+
+const SALE_GRID =
+  "grid grid-cols-[20px_112px_minmax(120px,1fr)_minmax(170px,1.3fr)_64px_128px_104px_104px_104px_44px] gap-3 px-[22px]";
+
+const SALE_PAY_PILLS = {
+  unpaid: { label: "Unpaid", cls: "souq-pill-red", Icon: Clock },
+  partial: { label: "Partly paid", cls: "souq-pill-amber", Icon: CircleDot },
+  paid: { label: "Paid", cls: "souq-pill-green", Icon: Check },
+  cancelled: { label: "Cancelled", cls: "souq-pill-gray", Icon: X },
+};
+
+const SALES_KPI_FRAME = {
+  teal: { hex: "#02C7B0", border: "#A9EBE3", wash: "#EAFAF8", glow: "radial-gradient(130% 85% at 0% 100%,rgba(2,199,176,.30),rgba(255,255,255,0) 62%),#FFFFFF" },
+  blue: { hex: "#1998FD", border: "#B4DBFE", wash: "#EAF4FF", glow: "radial-gradient(130% 85% at 0% 100%,rgba(25,152,253,.28),rgba(255,255,255,0) 62%),#FFFFFF" },
+  violet: { hex: "#7A5AF9", border: "#D0C5FD", wash: "#F2EEFF", glow: "radial-gradient(130% 85% at 0% 100%,rgba(122,90,249,.28),rgba(255,255,255,0) 62%),#FFFFFF" },
+  orange: { hex: "#FE5B1E", border: "#FFC7AE", wash: "#FFF0E8", glow: "radial-gradient(130% 85% at 0% 100%,rgba(254,91,30,.26),rgba(255,255,255,0) 62%),#FFFFFF" },
+};
+const SALES_KPI_STYLES = SALES_KPI_FRAME;
+
 function Salespage() {
   const companyBranding = useCompanyBranding();
   const getId = (value) => value?.id ?? value?.id ?? value;
   const { getallsales, pagination } = useSelector((state) => state.sales);
 
-  const { getallproduct } = useSelector((state) => state.product);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
+  const { getallproduct, offlineSnapshotAt } = useSelector((state) => state.product);
 
   const dispatch = useDispatch();
   const [query, setquery] = useState("");
@@ -119,10 +137,26 @@ function Salespage() {
   const [Payment, setPayment] = useState("");
   const [receivedAmount, setReceivedAmount] = useState("");
   const [carage, setCarage] = useState("");
+  const warehouseOptions = useSelector((state) => state.warehouse.warehouses) || [];
+  const [warehouseId, setWarehouseId] = useState("");
+  const [saleDate, setSaleDate] = useState("");
+  const [saleNote, setSaleNote] = useState("");
+  const [paymentDate, setPaymentDate] = useState("");
+  const [paymentReference, setPaymentReference] = useState("");
   // const [paymentStatus, setpaymentStatus] = useState("");
   const [Status, setStatus] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [expandedSales, setExpandedSales] = useState({});
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const navigate = useNavigate();
+  const { hasPermission } = useRolePermissions();
+  const canReceivePayment = hasPermission("payment", "write");
+  const canDeleteSale = hasPermission("sales", "delete");
+  const canEditSale = hasPermission("sales", "write");
+  const [viewSaleId, setViewSaleId] = useState(null);
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const locationKey = useLocation().key;
   const [saleDateSort, setSaleDateSort] = useState("desc");
   const [codeQuery, setCodeQuery] = useState("");
   const [debouncedCodeQuery, setDebouncedCodeQuery] = useState("");
@@ -135,24 +169,29 @@ function Salespage() {
   const [billSale, setBillSale] = useState(null);
   const [payments, setPayments] = useState([]);
   const [isSubmittingSale, setIsSubmittingSale] = useState(false);
+  const [isBrowserOnline, setIsBrowserOnline] = useState(() => navigator.onLine);
 
   const [selectedSales, setselectedSales] = useState(null);
   const { getAllCustomer } = useSelector((state) => state.customer);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [currentPage, setCurrentPage] = useState(1);
 
-  const getStatusBadge = (status) => {
-    const mapping = {
-      pending: "bg-yellow-50 text-yellow-700",
-      completed: "bg-blue-50 text-blue-700",
-      cancelled: "bg-teal-50 text-teal-700",
-    };
-    return mapping[status] || "bg-gray-200 text-gray-800";
-  };
   useEffect(() => {
     dispatch(gettingallproducts());
     dispatch(getAllCustomers());
+    dispatch(fetchWarehouses());
   }, [dispatch]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsBrowserOnline(true);
+    const handleOffline = () => setIsBrowserOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     dispatch(
@@ -167,6 +206,20 @@ function Salespage() {
   useEffect(() => {
     setCurrentPage(1);
   }, [query, dateFrom, dateTo]);
+
+  // Fulfillment dispatch sends the user here with ?bill=<saleId>: open the
+  // bill once the refreshed list shows that sale as completed.
+  useEffect(() => {
+    const billId = searchParams.get("bill");
+    if (!billId || !Array.isArray(getallsales)) return;
+    const target = getallsales.find((s) => String(s.id) === String(billId));
+    if (!target || String(target.status).toLowerCase() !== "completed") return;
+    openBillPreview(target);
+    const next = new URLSearchParams(searchParams);
+    next.delete("bill");
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [getallsales, searchParams]);
 
   useEffect(() => {
     const fetchPayments = async () => {
@@ -387,7 +440,7 @@ function Salespage() {
       return;
     }
 
-    const insufficient = cartItems.find((item) => {
+    const insufficient = (navigator.onLine ? cartItems : []).find((item) => {
       const available =
         item.availableQty ?? availableQtyByCode.get(String(item.codeId)) ?? 0;
       return Number(item.quantity) > Number(available);
@@ -418,6 +471,9 @@ function Salespage() {
       receivedAmount: Number(receivedAmount || 0),
       carage: carageAmount,
       status: Status,
+      warehouseId: warehouseId ? Number(warehouseId) : null,
+      saleDate: saleDate || null,
+      notes: saleNote.trim(),
     };
 
     setIsSubmittingSale(true);
@@ -799,17 +855,39 @@ function Salespage() {
       carage: carageCheck.value,
       // paymentStatus,
       status: statusCheck.value,
+      ...(warehouseId ? { warehouseId: Number(warehouseId) } : {}),
+      ...(saleDate ? { saleDate } : {}),
+      ...(saleNote.trim() ? { notes: saleNote.trim() } : {}),
+      ...(receivedAmountCheck.value > 0 && paymentDate ? { paymentDate } : {}),
+      ...(receivedAmountCheck.value > 0 && paymentReference.trim() ? { paymentReference: paymentReference.trim() } : {}),
     };
 
     try {
       setIsSubmittingSale(true);
       const result = await dispatch(CreateSales(salesData)).unwrap();
       const createdSale = result?.sale;
-      toast.success("Sale created successfully");
+      if (result?.offlinePending) {
+        toast.success("Saved on this device - not yet on the server.");
+      } else {
+        toast.success("Sale created successfully");
+      }
       closeForm();
       const resolvedStatus =
         createdSale?.status || salesData.status || "pending";
-      if (resolvedStatus === "completed") {
+      if (result?.offlinePending) {
+        openBillPreview({
+          ...createdSale,
+          createdAt: createdSale.realSaleAt || new Date().toISOString(),
+          products: cartItems.map((item) => ({
+            product: { name: item.name },
+            productCode: { code: item.code },
+            quantity: item.quantity,
+            price: item.unitPrice,
+          })),
+          notes: "PROVISIONAL - official invoice issued after sync",
+        });
+      } else if (createdSale) {
+        // Bill is generated for every new sale, pending or completed.
         openBillPreview(createdSale);
       }
     } catch (error) {
@@ -836,20 +914,33 @@ function Salespage() {
     setPayment("");
     setReceivedAmount("");
     setCarage("");
+    setWarehouseId("");
+    setSaleDate("");
+    setSaleNote("");
+    setPaymentDate("");
+    setPaymentReference("");
     // setpaymentStatus("");
     setStatus("");
     setCartItems([]);
     setCodeQuery("");
     setShowCodeOptions(false);
   };
+  // The top bar shows the back button, title and subtitle while the form is open.
+  usePageHeader(
+    isFormVisible
+      ? { title: selectedSales ? "Edit sale" : "Create sale", subtitle: selectedSales ? "Update products, payment and status" : "Sell products to a customer", onBack: () => closeForm() }
+      : null,
+  );
+
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
+    setSearchParams({}, { replace: true });
     setselectedSales(null);
     resetForm();
   };
 
   const openForm = (sale = null) => {
+    if (!sale) setSearchParams({ new: "1" }, { replace: true });
     if (sale) {
       setselectedSales(sale);
       setCustomerId(getId(sale.customer) || sale.customer || "");
@@ -864,15 +955,39 @@ function Salespage() {
       setPayment(normalizePaymentMethod(sale.paymentMethod));
       setReceivedAmount(String(sale.paidAmount ?? 0));
       setCarage(String(sale.carage ?? 0));
+      setWarehouseId(sale.warehouse_id ? String(sale.warehouse_id) : "");
+      setSaleDate(sale.saleDate ? String(sale.saleDate).slice(0, 10) : "");
+      setSaleNote(sale.notes || "");
       setStatus(sale.status || "");
     } else {
       setselectedSales(null);
       resetForm();
     }
 
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
+
+  // Sidebar "Add ..." links arrive as ?new=1: open the create form once.
+  // The URL decides whether the create form is open: ?new=1 opens it, and any
+  // navigation without it (sidebar "List" link, browser Back) closes it. This
+  // keeps the sidebar highlight on "Add ..." while it is open.
+  useEffect(() => {
+    const wantsNew = searchParams.get("new") === "1";
+    if (wantsNew && !isFormVisible) {
+      openForm();
+    } else if (!wantsNew && isFormVisible) {
+      closeForm();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, locationKey]);
+
+  // Deep link from global search: ?view=<saleId> opens the sale panel.
+  useEffect(() => {
+    const viewId = searchParams.get("view");
+    if (!viewId) return;
+    setViewSaleId(viewId);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const handleEditClick = (sales) => {
     openForm(sales);
@@ -892,7 +1007,7 @@ function Salespage() {
       : 0;
 
     return sales.filter((sale) => {
-      const saleTimestamp = getDateTimestamp(sale.createdAt);
+      const saleTimestamp = getDateTimestamp(sale.realSaleAt || sale.createdAt);
       if (!saleTimestamp) return false;
 
       if (dateFrom && dateTo) {
@@ -950,7 +1065,7 @@ function Salespage() {
     () =>
       sortByDateValue(
         filteredSales || [],
-        (sale) => sale.createdAt,
+        (sale) => sale.realSaleAt || sale.createdAt,
         saleDateSort,
       ),
     [filteredSales, saleDateSort],
@@ -1097,9 +1212,9 @@ function Salespage() {
       slogan: companyBranding.companyDescription,
       logoUrl: companyBranding.companyLogo,
       invoiceLabel: "Invoice #",
-      invoiceNumber: billSale.invoiceNumber || billSale.id || "-",
+      invoiceNumber: billSale.temporaryNumber || billSale.invoiceNumber || billSale.id || "-",
       issueLabel: "Date",
-      issueDate: billSale.createdAt || new Date().toISOString(),
+      issueDate: billSale.realSaleAt || billSale.createdAt || new Date().toISOString(),
       partyLabel: "Invoice To",
       partyName: billSale.customerName || "Customer",
       partyPhone:
@@ -1204,8 +1319,8 @@ function Salespage() {
     } = getSaleTotals(sale);
 
     return {
-      invoiceNumber: sale.invoiceNumber || sale.id || "-",
-      issueDate: sale.createdAt || new Date().toISOString(),
+      invoiceNumber: sale.temporaryNumber || sale.invoiceNumber || sale.id || "-",
+      issueDate: sale.realSaleAt || sale.createdAt || new Date().toISOString(),
       customerName: sale.customerName || "Customer",
       customerPhone:
         sale.customer?.contactInfo?.phone || sale.customer?.phone || "-",
@@ -1450,6 +1565,8 @@ function Salespage() {
       pdf.text(`Address: ${footerAddress}`, pageWidth - marginX, footerY, {
         align: "right",
       });
+      pdf.setFontSize(6.5);
+      pdf.text("Powered by DevSouq", marginX, footerY + 4, { align: "left" });
 
       pdf.save(fileName);
     } catch (error) {
@@ -1613,495 +1730,500 @@ function Salespage() {
     onClose: () => setShowCodeOptions(false),
   });
 
+  const visibleSales = useMemo(() => {
+    if (!statusFilter) return sortedSales;
+    return sortedSales.filter((sale) => {
+      if (statusFilter === "cancelled") return sale.status === "cancelled";
+      if (sale.status === "cancelled") return false;
+      const info = paymentInfoBySaleId.get(String(getId(sale)));
+      return (info?.paymentStatus || sale.paymentStatus || "unpaid") === statusFilter;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortedSales, statusFilter, paymentInfoBySaleId]);
+
+  // Backend only returns one page of sales with a global count, so money
+  // totals are for the rows on this page; the card hints say so.
+  const salesKpis = useMemo(() => {
+    const live = (Array.isArray(getallsales) ? getallsales : []).filter((s) => s.status !== "cancelled");
+    const sum = (pick) => live.reduce((acc, sale) => acc + pick(sale, paymentInfoBySaleId.get(String(getId(sale)))), 0);
+    return [
+      { label: "Total sales", hint: "All sales", value: pagination.totalItems, accent: "teal", Icon: Package },
+      { label: "Sales value", hint: "On this page", value: sum((sale) => Number(sale.totalAmount || 0)), money: true, accent: "blue", Icon: Receipt },
+      { label: "Amount received", hint: "On this page", value: sum((sale, info) => Number(info?.paidAmount || 0)), money: true, accent: "violet", Icon: CreditCard },
+      { label: "Due from customers", hint: "On this page", value: sum((sale, info) => Number(info?.remainingAmount ?? sale.totalAmount ?? 0)), money: true, accent: "orange", Icon: Landmark },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [getallsales, paymentInfoBySaleId, pagination.totalItems]);
+
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Sales Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search invoices, customers, and phone numbers, then narrow by
-                  date.
-                </p>
-              </div>
-            </div>
-
-            <div className="inline-flex w-fit items-center gap-3.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {sortedSales.length} records shown
-            </div>
-          </div>
+    <div className="min-h-[92vh] bg-souq-page p-4 sm:p-5">
+      {!isBrowserOnline && (
+        <div className="mb-[15px] rounded-card border border-[#FFC7AE] bg-souq-orange-wash px-5 py-3 text-sm text-souq-orange-ink" role="status">
+          Offline mode. Stock and product details are from {offlineSnapshotAt ? formatDateTimeLabel(offlineSnapshotAt) : "the last saved catalog"}; they are not live.
         </div>
+      )}
 
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(180px,0.8fr)_minmax(180px,0.8fr)_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-            <Inputfield
-              value={query}
-              onChange={(e) => setquery(e.target.value)}
-              type="text"
-              maxLength={120}
-              placeholder="Search by invoice, customer, phone..."
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">From</label>
-            <Inputfield
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              placeholder="Date from"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">To</label>
-            <Inputfield
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              placeholder="Date to"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <Button
-              type="button"
-              onClick={() => {
-                setquery("");
-                setDateFrom("");
-                setDateTo("");
-              }}
-              className="border border-slate-200 bg-slate-50 text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800"
-              variant="ghost"
+      {/* KPI cards */}
+      <section aria-label="Sales totals" className={`mb-[15px] grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4 ${isFormVisible ? "hidden" : ""}`}>
+        {salesKpis.map(({ label, hint, value, money, accent, Icon }) => {
+          const style = SALES_KPI_STYLES[accent];
+          return (
+            <div
+              key={label}
+              className="flex flex-col gap-3 rounded-card border p-4"
+              style={{ borderColor: style.border, background: style.glow }}
             >
-              <IoMdRefresh className="mr-2 text-lg" />
-              Reset
-            </Button>
-          </div>
-
-          <div className="flex items-end">
-            <Button onClick={() => openForm()} className="" variant="primary">
-              <IoMdAdd className="mr-2 text-xl" />
-              Create Sales
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <DrawerPanel
-        open={isFormVisible}
-        title={selectedSales ? "Edit Sale" : "Create Sale"}
-        onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[420px]"
-        bodyClassName="p-6"
-        className="bg-white border-l"
-      >
-        <form
-          onSubmit={selectedSales ? handleEditSubmit : submitsales}
-          className="flex flex-col gap-4"
-        >
-          <div className="flex flex-col gap-1 relative">
-            <label className="text-gray-700 font-medium">Customer</label>
-            <Inputfield
-              value={customerSearch}
-              onChange={(e) => {
-                setCustomerSearch(e.target.value);
-                setCustomerId("");
-                setShowCustomerOptions(true);
-              }}
-              onFocus={() => {
-                setShowCustomerOptions(true);
-                setCustomerActiveIndex(0);
-              }}
-              onKeyDownCapture={onCustomerKeyDown}
-              onBlur={() => {
-                setTimeout(() => {
-                  if (!customerId && exactMatchCustomer) {
-                    handleSelectCustomer(exactMatchCustomer);
-                  } else {
-                    setShowCustomerOptions(false);
-                  }
-                  setCustomerActiveIndex(-1);
-                }, 150);
-              }}
-              placeholder="Search or create customer (name or phone)"
-              maxLength={120}
-              required
-            />
-            {showCustomerOptions && customerSearch.trim() !== "" && (
-              <div className="absolute z-50 top-[72px] w-full bg-white border rounded-lg shadow-lg max-h-56 overflow-y-auto">
-                {filteredCustomers.length > 0
-                  ? filteredCustomers.map((customer) => (
-                      <Button
-                        key={getId(customer)}
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => handleSelectCustomer(customer)}
-                        variant="ghost"
-                        className={`w-full !justify-start px-3 py-2 text-sm !text-black !border-0 !shadow-none !rounded-none !bg-white ${
-                          customerActiveIndex ===
-                          filteredCustomers.findIndex(
-                            (item) => getId(item) === getId(customer),
-                          )
-                            ? "!bg-slate-100"
-                            : ""
-                        }`}
-                      >
-                        <div className="text-sm font-medium text-slate-800">
-                          {customer.name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {customer.contactInfo?.phone || customer.phone || "-"}
-                        </div>
-                      </Button>
-                    ))
-                  : null}
+              <div className="flex items-center gap-2.5 text-sm font-medium text-souq-ink">
+                <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl" style={{ background: style.wash }}>
+                  <Icon size={20} strokeWidth={2.1} color={style.hex} aria-hidden="true" />
+                </span>
+                {label}
               </div>
-            )}
-          </div>
-          {customerId && selectedCustomer && (
-            <div className="rounded-lg border bg-slate-50 p-3 text-sm text-slate-700">
-              <div className="font-medium text-slate-800 mb-2">
-                Customer Details
-              </div>
-              <div className="grid grid-cols-1 gap-1">
-                <span>Phone: {selectedCustomer.contactInfo?.phone || "-"}</span>
-                <span>
-                  Address: {selectedCustomer.contactInfo?.address || "-"}
+              <div className="flex items-end justify-between gap-2">
+                <div className="text-[25px] font-semibold leading-none tracking-[-0.02em] text-souq-ink">
+                  {money && <span className="mr-1 text-sm font-medium tracking-normal text-souq-muted">Rs</span>}
+                  {Number(value || 0).toLocaleString()}
+                </div>
+                <span className="flex h-11 items-end gap-1.5" aria-hidden="true">
+                  {[14, 22, 32].map((h) => (
+                    <i key={h} className="block w-3.5 rounded-[5px]" style={{ height: h, background: style.hex + "40" }} />
+                  ))}
+                  <i className="block h-11 w-3.5 rounded-[5px]" style={{ background: "linear-gradient(180deg, " + style.hex + "99, " + style.hex + ")" }} />
                 </span>
               </div>
+              <div className="text-[12.5px] text-souq-muted">{hint}</div>
             </div>
-          )}
-          {!customerId && customerSearch.trim() !== "" && !hasExactMatch && (
-            <div className="rounded-lg border bg-white p-3">
-              <div className="font-medium text-slate-800 mb-2">
-                New Customer Details
-              </div>
-              <div className="grid grid-cols-1 gap-3">
-                <Inputfield
-                  type="text"
-                  value={newCustomerData.phone}
-                  onChange={(e) =>
-                    setNewCustomerData((prev) => ({
-                      ...prev,
-                      phone: e.target.value,
-                    }))
-                  }
-                  placeholder="Phone"
-                  maxLength={20}
-                  inputMode="tel"
-                  required
-                />
-                <Inputfield
-                  type="text"
-                  value={newCustomerData.address}
-                  onChange={(e) =>
-                    setNewCustomerData((prev) => ({
-                      ...prev,
-                      address: e.target.value,
-                    }))
-                  }
-                  placeholder="Address"
-                  maxLength={200}
-                  required
-                />
-              </div>
-            </div>
-          )}
+          );
+        })}
+      </section>
 
-          <div className="mb-4">
-            <div className="flex items-center justify-between">
-              <label>Product Code</label>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setShowScanner(true)}
-                className="!gap-1.5"
-              >
-                <FiCamera size={14} /> Scan
-              </Button>
+      {/* Filters */}
+      <section aria-label="Filters" className={`souq-card mb-[15px] flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5 ${isFormVisible ? "!hidden" : ""}`}>
+        <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+          <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setquery(e.target.value)}
+            maxLength={120}
+            aria-label="Search by invoice, customer, or phone"
+            placeholder="Search by invoice, customer, phone"
+            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
+          />
+        </label>
+        <select
+          aria-label="Payment status"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="min-h-[48px] min-w-[150px] rounded-xl border border-souq-line bg-white px-3.5 text-sm font-medium text-souq-ink"
+        >
+          <option value="">All status</option>
+          <option value="unpaid">Unpaid</option>
+          <option value="partial">Partly paid</option>
+          <option value="paid">Paid</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+        <input
+          type="date"
+          aria-label="From date"
+          value={dateFrom}
+          onChange={(e) => setDateFrom(e.target.value)}
+          className="min-h-[48px] rounded-xl border border-souq-line bg-white px-3 text-sm text-souq-ink"
+        />
+        <input
+          type="date"
+          aria-label="To date"
+          value={dateTo}
+          onChange={(e) => setDateTo(e.target.value)}
+          className="min-h-[48px] rounded-xl border border-souq-line bg-white px-3 text-sm text-souq-ink"
+        />
+        {(query || dateFrom || dateTo || statusFilter) && (
+          <button
+            type="button"
+            onClick={() => {
+              setquery("");
+              setDateFrom("");
+              setDateTo("");
+              setStatusFilter("");
+            }}
+            className="flex min-h-[48px] items-center gap-2 rounded-xl px-3.5 text-sm font-semibold text-souq-ink-soft hover:bg-souq-control"
+          >
+            <RotateCcw size={16} aria-hidden="true" />
+            Reset
+          </button>
+        )}
+      </section>
+
+      {/* CREATE / EDIT SALE (page mode, replaces the list while open) */}
+      {isFormVisible && (
+        <form
+          onSubmit={selectedSales ? handleEditSubmit : submitsales}
+          className="flex flex-col gap-[15px]"
+        >
+          {/* Sale details */}
+          <section className="souq-card">
+            <div className="-mx-[22px] -mt-0.5 mb-[18px] border-b border-souq-divider px-[22px] pb-3.5">
+              <h2 className="text-base font-semibold leading-[22px]">Sale details</h2>
+              <p className="mt-[3px] text-[12.5px] text-souq-muted">Who you are selling to, and the sale status</p>
             </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="relative">
+                <label htmlFor="sale-customer" className={FORM_LABEL}>
+                  Customer <span className="text-[#EE4445]">*</span>
+                </label>
+                <input
+                  id="sale-customer"
+                  className={FORM_FIELD}
+                  value={customerSearch}
+                  onChange={(e) => {
+                    setCustomerSearch(e.target.value);
+                    setCustomerId("");
+                    setShowCustomerOptions(true);
+                  }}
+                  onFocus={() => {
+                    setShowCustomerOptions(true);
+                    setCustomerActiveIndex(0);
+                  }}
+                  onKeyDownCapture={onCustomerKeyDown}
+                  onBlur={() => {
+                    setTimeout(() => {
+                      if (!customerId && exactMatchCustomer) {
+                        handleSelectCustomer(exactMatchCustomer);
+                      } else {
+                        setShowCustomerOptions(false);
+                      }
+                      setCustomerActiveIndex(-1);
+                    }, 150);
+                  }}
+                  placeholder="Search or create customer (name or phone)"
+                  maxLength={120}
+                  autoComplete="off"
+                  required
+                />
+                {showCustomerOptions && customerSearch.trim() !== "" && filteredCustomers.length > 0 && (
+                  <div role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-souq-line bg-white p-1.5 shadow-[0_16px_40px_rgba(28,48,62,0.16)]">
+                    {filteredCustomers.map((customer, idx) => (
+                      <button
+                        key={getId(customer)}
+                        type="button"
+                        role="option"
+                        aria-selected={customerActiveIndex === idx}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => handleSelectCustomer(customer)}
+                        className={`flex min-h-[44px] w-full flex-col items-start justify-center rounded-xl px-3 text-left hover:bg-souq-control ${customerActiveIndex === idx ? "bg-souq-control" : ""}`}
+                      >
+                        <span className="text-sm font-semibold text-souq-ink">{customer.name}</span>
+                        <span className="text-xs text-souq-muted">{customer.contactInfo?.phone || customer.phone || "-"}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="sale-status" className={FORM_LABEL}>
+                  Sale status <span className="text-[#EE4445]">*</span>
+                </label>
+                <select
+                  id="sale-status"
+                  className={FORM_FIELD}
+                  value={Status}
+                  onChange={(e) => setStatus(e.target.value)}
+                  required
+                >
+                  <option value="">Select status</option>
+                  <option value="pending">Pending</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              {warehouseOptions.length > 0 && (
+                <div>
+                  <label htmlFor="sale-warehouse" className={FORM_LABEL}>Warehouse</label>
+                  <select id="sale-warehouse" className={FORM_FIELD} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+                    <option value="">Default (chosen at fulfillment)</option>
+                    {warehouseOptions.map((w) => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label htmlFor="sale-date" className={FORM_LABEL}>Sale date</label>
+                <input id="sale-date" type="date" className={FORM_FIELD} value={saleDate} onChange={(e) => setSaleDate(e.target.value)} />
+              </div>
+              <div className={warehouseOptions.length > 0 ? "" : "md:col-span-2"}>
+                <label htmlFor="sale-note" className={FORM_LABEL}>Note</label>
+                <input id="sale-note" type="text" maxLength={2000} className={FORM_FIELD} value={saleNote} onChange={(e) => setSaleNote(e.target.value)} placeholder="Optional" />
+              </div>
+            </div>
+
+            {customerId && selectedCustomer && (
+              <div className="mt-4 grid gap-1 rounded-2xl bg-souq-subtle px-4 py-3 text-[13px] text-souq-ink-soft sm:grid-cols-2">
+                <span><b className="font-semibold">Phone:</b> {selectedCustomer.contactInfo?.phone || "-"}</span>
+                <span><b className="font-semibold">Address:</b> {selectedCustomer.contactInfo?.address || "-"}</span>
+              </div>
+            )}
+            {!customerId && customerSearch.trim() !== "" && !hasExactMatch && (
+              <div className="mt-4 rounded-2xl border border-souq-teal-border bg-souq-teal-wash p-4">
+                <p className="mb-3 text-[13px] font-semibold text-souq-teal-label">
+                  New customer “{customerSearch.trim()}” will be created
+                </p>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <input
+                    className={FORM_FIELD}
+                    aria-label="New customer phone"
+                    value={newCustomerData.phone}
+                    onChange={(e) => setNewCustomerData((prev) => ({ ...prev, phone: e.target.value }))}
+                    placeholder="Phone"
+                    maxLength={20}
+                    inputMode="tel"
+                    required
+                  />
+                  <input
+                    className={FORM_FIELD}
+                    aria-label="New customer address"
+                    value={newCustomerData.address}
+                    onChange={(e) => setNewCustomerData((prev) => ({ ...prev, address: e.target.value }))}
+                    placeholder="Address"
+                    maxLength={200}
+                    required
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Products */}
+          <section className="souq-card">
+            <div className="-mx-[22px] -mt-0.5 mb-[18px] flex items-start justify-between gap-3 border-b border-souq-divider px-[22px] pb-3.5">
+              <div>
+                <h2 className="text-base font-semibold leading-[22px]">Products</h2>
+                <p className="mt-[3px] text-[12.5px] text-souq-muted">Add the products the customer is buying. Search or scan a code.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowScanner(true)}
+                className="flex min-h-[44px] items-center gap-2 rounded-xl border border-souq-line bg-white px-4 text-sm font-semibold text-souq-ink hover:border-souq-blue"
+              >
+                <Camera size={16} aria-hidden="true" /> Scan
+              </button>
+            </div>
+
             <div className="relative">
-              <Inputfield
-                type="text"
-                value={codeQuery}
-                onChange={(e) => {
-                  setCodeQuery(e.target.value);
-                  setShowCodeOptions(true);
-                }}
-                onFocus={() => {
-                  setShowCodeOptions(true);
-                  setCodeActiveIndex(0);
-                }}
-                onKeyDownCapture={onCodeKeyDown}
-                maxLength={120}
-                className="w-full h-10 px-2 border-2 rounded-lg mt-2"
-                placeholder="Type product code"
-              />
+              <label htmlFor="sale-code" className="sr-only">Product code</label>
+              <div className="flex min-h-[48px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+                <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+                <input
+                  id="sale-code"
+                  type="text"
+                  value={codeQuery}
+                  onChange={(e) => {
+                    setCodeQuery(e.target.value);
+                    setShowCodeOptions(true);
+                  }}
+                  onFocus={() => {
+                    setShowCodeOptions(true);
+                    setCodeActiveIndex(0);
+                  }}
+                  onKeyDownCapture={onCodeKeyDown}
+                  maxLength={120}
+                  autoComplete="off"
+                  placeholder="Type product code"
+                  className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
+                />
+              </div>
               {showCodeOptions && codeOptions.length > 0 && (
-                <div className="absolute z-50 mt-1 w-full max-h-56 overflow-auto rounded-lg border bg-white shadow">
-                  {codeOptions.map((option) => (
-                    <Button
+                <div role="listbox" className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-auto rounded-2xl border border-souq-line bg-white p-1.5 shadow-[0_16px_40px_rgba(28,48,62,0.16)]">
+                  {codeOptions.map((option, idx) => (
+                    <button
                       key={`${option.codeId}`}
                       type="button"
+                      role="option"
+                      aria-selected={codeActiveIndex === idx}
                       onMouseDown={(e) => e.preventDefault()}
-                      variant="ghost"
-                      className={`w-full !justify-start !text-left px-3 py-2 text-sm !text-black !border-0 !shadow-none !rounded-none !bg-white ${
-                        codeActiveIndex ===
-                        codeOptions.findIndex(
-                          (item) => item.codeId === option.codeId,
-                        )
-                          ? "!bg-slate-100"
-                          : ""
-                      }`}
                       onClick={() => addToCart(option)}
+                      className={`flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left hover:bg-souq-control ${codeActiveIndex === idx ? "bg-souq-control" : ""}`}
                     >
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="truncate">
-                            {option.code} - {option.name}
-                            {option.company ? ` • ${option.company}` : ""}
-                            <span className="text-xs text-slate-600">
-                              {" "}
-                              - {option.description}
-                            </span>
-                          </div>
-
-                          <div className="text-xs text-slate-500">
-                            Available: {option.availableQty}
-                            <span className="text-xs font-semibold text-slate-600 whitespace-nowrap">
-                              {" - "}
-                              {formatCurrency(option.unitPrice)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </Button>
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2">
+                          <span className="souq-code">{option.code}</span>
+                          <span className="truncate text-sm font-semibold text-souq-ink">{option.name}</span>
+                          {option.company && <span className="truncate text-xs text-souq-muted">{option.company}</span>}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-souq-muted">Available: {option.availableQty}</span>
+                      </span>
+                      <span className="whitespace-nowrap text-[13px] font-semibold text-souq-ink">{formatCurrency(option.unitPrice)}</span>
+                    </button>
                   ))}
                 </div>
               )}
             </div>
-          </div>
 
-          <div className="mb-4">
-            <label>Cart Preview</label>
-            <div className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-500 bg-slate-50 border-b">
-              <span className="flex-1">Product</span>
-              <span className="w-16 text-center">Qty</span>
-              <span className="w-20 text-center">Price</span>
-              <span className="w-6 text-right">x</span>
-            </div>
-            {cartItems.map((item) => {
-              const available =
-                item.availableQty ??
-                availableQtyByCode.get(String(item.codeId)) ??
-                0;
-
-              const isExceeded = Number(item.quantity || 0) > Number(available);
-
-              return (
-                <div
-                  key={item.codeId}
-                  className="flex items-center gap-2 px-3 py-3 border-b last:border-b-0 text-sm"
-                >
-                  {/* PRODUCT */}
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium text-slate-800 truncate">
-                      {item.name}
-                    </div>
-
-                    <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
-                      {item.company && (
-                        <span className="truncate">{item.company}</span>
-                      )}
-
-                      <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded-full whitespace-nowrap">
-                        {item.code}
-                      </span>
-                    </div>
-
-                    <div className="mt-1">
-                      {!isExceeded ? (
-                        <div className="text-xs text-teal-700">
-                          Available: {available}
-                        </div>
-                      ) : (
-                        <div className="text-xs text-red-600 font-medium">
-                          Only {available} available
-                        </div>
-                      )}
-                    </div>
+            {cartItems.length === 0 ? (
+              <p className="mt-4 rounded-2xl bg-souq-subtle px-4 py-6 text-center text-[13px] text-souq-muted">
+                No products added yet.
+              </p>
+            ) : (
+              <div className="-mx-[22px] mt-4 overflow-x-auto">
+                <div className="min-w-[640px]">
+                  <div className={`${CART_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase tracking-[0.06em] text-souq-muted`}>
+                    <span>Product</span><span>Qty</span><span>Price</span><span className="text-right">Amount</span><span className="sr-only">Remove</span>
                   </div>
-
-                  <Inputfield
-                    type="number"
-                    value={item.quantity}
-                    onChange={(e) =>
-                      updateCartQuantity(item.codeId, e.target.value)
-                    }
-                    className={`!max-w-[50px] !px-2 text-center ${
-                      isExceeded ? "!border-red-500 !focus:ring-none" : ""
-                    }`}
-                  />
-
-                  {/* PRICE */}
-                  <Inputfield
-                    type="number"
-                    value={item.unitPrice}
-                    onChange={(e) =>
-                      updateCartPrice(item.codeId, e.target.value)
-                    }
-                    min="0"
-                    step="0.01"
-                    className="!max-w-[50px] !px-2 text-center"
-                  />
-
-                  {/* DELETE */}
-                  <Button
-                    type="button"
-                    onClick={() => removeFromCart(item.codeId)}
-                    variant="danger"
-                  >
-                    <MdDelete size={18} />
-                  </Button>
-
-                  {/* ERROR */}
-                  {/* {Number(item.quantity) >
-                      Number(
-                        item.availableQty ??
-                          availableQtyByCode.get(String(item.codeId)) ??
-                          0,
-                      ) && (
-                      <div className="w-full text-xs text-red-600 mt-1">
-                        Only{" "}
-                        {item.availableQty ??
-                          availableQtyByCode.get(String(item.codeId)) ??
-                          0}{" "}
-                        available
+                  {cartItems.map((item) => {
+                    const available = item.availableQty ?? availableQtyByCode.get(String(item.codeId)) ?? 0;
+                    const isExceeded = Number(item.quantity || 0) > Number(available);
+                    return (
+                      <div key={item.codeId} className={`${CART_GRID} items-center border-t border-souq-divider py-3 text-[13.5px]`}>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-2">
+                            <span className="souq-code">{item.code}</span>
+                            <span className="truncate font-semibold">{item.name}</span>
+                          </span>
+                          <span className={`mt-1 block text-[12.5px] ${isExceeded ? "font-semibold text-[#C0243B]" : "text-souq-muted"}`}>
+                            {isExceeded ? `Only ${available} available` : `Available: ${available}`}
+                            {item.company ? ` · ${item.company}` : ""}
+                          </span>
+                        </span>
+                        <input
+                          type="number"
+                          aria-label={`Quantity for ${item.name}`}
+                          value={item.quantity}
+                          onChange={(e) => updateCartQuantity(item.codeId, e.target.value)}
+                          className={`${FORM_FIELD} !min-h-[44px] text-center ${isExceeded ? "!border-[#EE4445]" : ""}`}
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          aria-label={`Price for ${item.name}`}
+                          value={item.unitPrice}
+                          onChange={(e) => updateCartPrice(item.codeId, e.target.value)}
+                          className={`${FORM_FIELD} !min-h-[44px] text-center`}
+                        />
+                        <span className="text-right font-semibold tabular-nums">
+                          {formatCurrency(Number(item.quantity || 0) * Number(item.unitPrice || 0))}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.codeId)}
+                          aria-label={`Remove ${item.name}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl border border-souq-line text-[#C0243B] hover:bg-[#FDECEE]"
+                        >
+                          <Trash2 size={18} aria-hidden="true" />
+                        </button>
                       </div>
-                    )} */}
+                    );
+                  })}
                 </div>
-              );
-            })}
-            <div className="flex items-center justify-between px-3 py-3 bg-slate-50 border-t text-sm">
-              <span className="font-semibold text-slate-700">Cart Total</span>
-              <span className="font-bold text-slate-900">
-                {formatCurrency(cartSubTotal)}
-              </span>
-            </div>
-            <div className="flex items-center justify-between px-3 py-2 bg-white border-t text-sm">
-              <span className="font-semibold text-slate-700">Carage</span>
-              <Inputfield
-                type="number"
-                min="0"
-                step="0.01"
-                value={carage}
-                onChange={(e) => setCarage(e.target.value)}
-                className="text-right"
-                placeholder="0"
-              />
-            </div>
-            <div className="flex items-center justify-between px-3 py-3 bg-teal-50 border-t text-sm">
-              <span className="font-semibold text-slate-700">Total Amount</span>
-              <span className="font-bold text-teal-700">
-                {formatCurrency(cartGrandTotal)}
-              </span>
-            </div>
-          </div>
+              </div>
+            )}
+          </section>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-gray-700 font-medium">Received Amount</label>
-            <Inputfield
-              type="number"
-              min="0"
-              step="0.01"
-              value={receivedAmount}
-              onChange={(e) => setReceivedAmount(e.target.value)}
-              placeholder="Enter amount received"
-            />
-            <div className="text-xs text-slate-500">
-              Remaining: {formatCurrency(remainingAfterReceive)}
+          {/* Payment */}
+          <section className="souq-card">
+            <div className="-mx-[22px] -mt-0.5 mb-[18px] border-b border-souq-divider px-[22px] pb-3.5">
+              <h2 className="text-base font-semibold leading-[22px]">
+                Payment received <span className="font-normal text-souq-muted">(optional)</span>
+              </h2>
+              <p className="mt-[3px] text-[12.5px] text-souq-muted">Did the customer pay already? Leave at 0 to collect later.</p>
             </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label className="text-gray-700 font-medium">Payment Method</label>
-            <SelectDropdown
-              value={Payment}
-              onChange={(value) =>
-                setPayment(value?.target?.value ?? value ?? "")
-              }
-              placeholder="Select payment method"
-              required={Number(receivedAmount || 0) > 0}
-              disabled={Number(receivedAmount || 0) <= 0}
-            >
-              {Number(receivedAmount || 0) <= 0 ? (
-                <option value="credit">Credit</option>
-              ) : (
-                <>
-                  <option value="cash">Cash</option>
-                  <option value="banktransfer">Bank Transfer</option>
-                </>
-              )}
-            </SelectDropdown>
-            <div className="text-xs text-slate-500">
+            <div className="grid gap-4 md:grid-cols-3">
+              <div>
+                <label htmlFor="sale-carage" className={FORM_LABEL}>Carriage (Rs)</label>
+                <input id="sale-carage" type="number" min="0" step="0.01" className={FORM_FIELD} value={carage} onChange={(e) => setCarage(e.target.value)} placeholder="0" />
+              </div>
+              <div>
+                <label htmlFor="sale-received" className={FORM_LABEL}>Received now (Rs)</label>
+                <div className="flex min-h-[48px] items-center rounded-xl border border-souq-line bg-white pl-3.5 pr-1.5 focus-within:border-souq-teal focus-within:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]">
+                  <span className="mr-2 text-sm font-medium text-souq-muted">Rs</span>
+                  <input id="sale-received" type="number" min="0" step="0.01" className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none focus:ring-0" value={receivedAmount} onChange={(e) => setReceivedAmount(e.target.value)} placeholder="0" />
+                  <button
+                    type="button"
+                    onClick={() => setReceivedAmount(String(cartGrandTotal || ""))}
+                    disabled={!cartGrandTotal}
+                    className="rounded-lg bg-souq-control px-3 py-1.5 text-[12.5px] font-semibold text-souq-ink hover:bg-souq-hover disabled:opacity-50"
+                  >
+                    Receive full
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label htmlFor="sale-method" className={FORM_LABEL}>
+                  Payment method {Number(receivedAmount || 0) > 0 && <span className="text-[#EE4445]">*</span>}
+                </label>
+                <select
+                  id="sale-method"
+                  className={FORM_FIELD}
+                  value={Payment}
+                  onChange={(e) => setPayment(e.target.value)}
+                  required={Number(receivedAmount || 0) > 0}
+                  disabled={Number(receivedAmount || 0) <= 0}
+                >
+                  {Number(receivedAmount || 0) <= 0 ? (
+                    <option value="credit">Credit</option>
+                  ) : (
+                    <>
+                      <option value="">Select payment method</option>
+                      <option value="cash">Cash</option>
+                      <option value="banktransfer">Bank Transfer</option>
+                    </>
+                  )}
+                </select>
+              </div>
+            </div>
+            {Number(receivedAmount || 0) > 0 && !selectedSales && (
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                <div>
+                  <label htmlFor="sale-pay-date" className={FORM_LABEL}>Payment date</label>
+                  <input id="sale-pay-date" type="date" className={FORM_FIELD} value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="sale-pay-ref" className={FORM_LABEL}>Reference</label>
+                  <input id="sale-pay-ref" type="text" maxLength={100} className={FORM_FIELD} value={paymentReference} onChange={(e) => setPaymentReference(e.target.value)} placeholder="Cheque / transfer no. (optional)" />
+                </div>
+              </div>
+            )}
+            <p className="mt-2.5 text-xs text-souq-muted">
               {Number(receivedAmount || 0) <= 0
                 ? "No received amount means the sale will default to credit."
                 : "Received amount entered: choose Cash or Bank Transfer."}
-            </div>
-          </div>
+            </p>
 
-          {/* Payment Status intentionally disabled in sales flow */}
+            <dl className="mt-5 ml-auto grid max-w-[360px] gap-2 text-sm">
+              <div className="flex justify-between gap-6"><dt className="text-souq-muted">Cart total</dt><dd className="font-semibold tabular-nums">{formatCurrency(cartSubTotal)}</dd></div>
+              <div className="flex justify-between gap-6"><dt className="text-souq-muted">Carriage</dt><dd className="font-semibold tabular-nums">{formatCurrency(carageAmount)}</dd></div>
+              <div className="flex justify-between gap-6 border-t border-souq-line pt-2"><dt className="font-semibold">Sale total</dt><dd className="font-bold tabular-nums">{formatCurrency(cartGrandTotal)}</dd></div>
+              <div className="flex justify-between gap-6"><dt className="text-souq-muted">Received now</dt><dd className="font-semibold tabular-nums">{formatCurrency(Math.min(Number(receivedAmount || 0), cartGrandTotal))}</dd></div>
+              <div className="flex justify-between gap-6 border-t border-souq-line pt-2"><dt className="font-semibold">Due from customer</dt><dd className="font-bold tabular-nums text-souq-orange-ink">{formatCurrency(remainingAfterReceive)}</dd></div>
+            </dl>
+          </section>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-gray-700 font-medium">Sale Status</label>
-            <SelectDropdown
-              value={Status}
-              onChange={(value) =>
-                setStatus(value?.target?.value ?? value ?? "")
-              }
-              placeholder="Select status"
-              required
+          <div className="souq-card flex flex-wrap items-center justify-end gap-3 !px-[22px] !py-3.5">
+            <button
+              type="button"
+              onClick={closeForm}
+              className="min-h-[48px] rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control"
             >
-              <option value="pending">Pending</option>
-              <option value="completed">Completed</option>
-              <option value="cancelled">Cancelled</option>
-            </SelectDropdown>
+              Cancel
+            </button>
+            <Button
+              type="submit"
+              loading={isCreatingCustomer || isSubmittingSale}
+              loadingText={isCreatingCustomer ? "Creating customer..." : selectedSales ? "Updating..." : "Creating..."}
+              disabled={hasStockIssue}
+              variant="primary"
+              size="lg"
+            >
+              <Check size={16} aria-hidden="true" />
+              {selectedSales ? "Update sale" : "Create sale"}
+            </Button>
           </div>
-
-          <Button
-            type="submit"
-            loading={isCreatingCustomer || isSubmittingSale}
-            loadingText={
-              isCreatingCustomer
-                ? "Creating customer..."
-                : selectedSales
-                  ? "Updating..."
-                  : "Creating..."
-            }
-            disabled={hasStockIssue}
-            className="w-full"
-            variant="primary"
-          >
-            {selectedSales ? "Update Sale" : "Create Sale"}
-          </Button>
         </form>
-      </DrawerPanel>
+      )}
 
       {/* BILL PREVIEW MODAL */}
       {showBillModal && billSale && (
@@ -2154,7 +2276,7 @@ function Salespage() {
                     <div className="text-sm text-slate-600 space-y-1">
                       <div>
                         <span className="font-semibold">Date:</span>{" "}
-                        {formatDateTimeLabel(billSale.createdAt || new Date())}
+                        {formatDateTimeLabel(billSale.realSaleAt || billSale.createdAt || new Date())}
                       </div>
                       <div>
                         <span className="font-semibold">Status:</span>{" "}
@@ -2339,16 +2461,48 @@ function Salespage() {
                 >
                   Print Gate Pass
                 </Button>
+                <Button
+                  type="button"
+                  onClick={() => downloadBillPdf(billSale)}
+                  variant="outline"
+                >
+                  Download Bill
+                </Button>
               </div>
             </div>
           </div>
         </>
       )}
 
-      {/* TABLE */}
-      <div className="mt-4 bg-white rounded-lg shadow-sm border overflow-hidden">
-        {!sortedSales || sortedSales.length === 0 ? (
-          <div className="p-10 text-center">
+      {/* LIST */}
+      <section aria-label="Sales" className={`souq-card !px-0 !pb-0 ${isFormVisible ? "!hidden" : ""}`}>
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All sales</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">
+              {visibleSales.length} shown · {pagination.totalItems} total ·{" "}
+              <button
+                type="button"
+                onClick={() => setSaleDateSort((prev) => (prev === "asc" ? "desc" : "asc"))}
+                className="font-semibold text-souq-blue-ink hover:underline"
+                aria-label="Toggle sale date order"
+              >
+                {saleDateSort === "asc" ? "oldest first" : "newest first"}
+              </button>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openForm()}
+            className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+          >
+            <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+            Create sale
+          </button>
+        </div>
+
+        {visibleSales.length === 0 ? (
+          <div className="border-t border-souq-divider p-10 text-center">
             <NoData
               title="No Sales Found"
               description="Try adjusting filters or add a new sale to get started."
@@ -2356,325 +2510,187 @@ function Salespage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <div
-              className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1245px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-            >
-              <div className={`flex gap-2 ${sidebarOpen ? "w-max" : "w-full"}`}>
-                <table className="w-full text-sm border-collapse">
-                  {/* HEADER */}
-                  <thead>
-                    <tr className="sticky top-0 z-20 text-left text-xs font-semibold text-slate-500 uppercase bg-slate-50 border-b border-slate-200">
-                      <th className="px-4 py-4 font-semibold">#</th>
-                      <th className="px-4 py-4 font-semibold">Invoice No</th>
-                      <th className="px-4 py-4 font-semibold">Customer</th>
-                      <th className="px-4 py-4 font-semibold">Products</th>
-                      <th className="px-4 py-4 font-semibold">Carage</th>
-                      <th className="px-4 py-4 font-semibold">Total Amount</th>
-                      <th className="px-4 py-4 font-semibold">Status</th>
-                      <th className="px-4 py-4 ">
-                        <DateSortHeader
-                          label="Date"
-                          direction={saleDateSort}
-                          onToggle={() =>
-                            setSaleDateSort((prev) =>
-                              prev === "asc" ? "desc" : "asc",
-                            )
-                          }
-                        />
-                      </th>
-                      <th className="px-4 py-4 font-semibold">Payment</th>
-                      <th className="px-4 py-4 font-semibold">
-                        Payment Status
-                      </th>
-                      <th
-                        className="px-4 py-4 font-semibold text-center sticky right-0 bg-slate-50 z-40"
-                        style={{
-                          boxShadow: "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                        }}
-                      >
-                        Actions
-                      </th>
-                    </tr>
-                  </thead>
-
-                  {/* BODY */}
-                  <tbody className="divide-y divide-slate-100">
-                    {sortedSales.map((sale, index) => (
-                      <tr
-                        key={getId(sale)}
-                        className="group bg-white hover:bg-blue-50/30 transition-colors duration-150"
-                      >
-                        <td className="px-4 py-4 text-slate-400 text-xs font-medium">
-                          {String(
-                            (currentPage - 1) * PAGE_SIZE + index + 1,
-                          ).padStart(2, "0")}
-                        </td>
-
-                        {/* INVOICE NO */}
-                        <td className="px-4 py-4">
-                          <span className="inline-flex items-center px-2.5 py-1 bg-[#baf4d73d] border border-[#6ee7b769] rounded-md text-teal-800 text-xs font-mono font-semibold tracking-wide">
-                            {sale.invoiceNumber || "—"}
-                          </span>
-                        </td>
-
-                        {/* CUSTOMER */}
-                        <td className="px-4 py-4">
-                          <div className="flex items-center gap-1.5">
-                            {/* <div className="w-5 h-5 rounded-full bg-gradient-to-br from-teal-400 to-teal-600 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
-                              {(sale.customerName || "?")[0].toUpperCase()}
-                            </div> */}
-                            <span className="text-slate-700 font-medium whitespace-nowrap">
-                              {sale.customerName || "—"}
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* PRODUCTS */}
-                        <td className="px-4 py-4">
-                          <div className="flex flex-col gap-1.5">
-                            {(sale.products || []).map((item) => (
-                              <div
-                                key={getId(item.productCode) || getId(item)}
-                                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-100"
-                                style={{
-                                  boxShadow: `
-    0 0 0 1px rgba(232, 229, 229, 0.9),
-    0 0 10px rgba(15,23,42,0.06),
-    0 0 20px rgba(15,23,42,0.08)
-  `,
-                                }}
-                              >
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-sm font-semibold text-slate-800 truncate">
-                                      {item.product?.name || "N/A"}
-                                    </span>
-                                    {item.product?.description && (
-                                      <span
-                                        className="text-xs text-slate-500 truncate max-w-[180px]"
-                                        title={item.product.description}
-                                      >
-                                        {item.product.description}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {(item.product?.company ||
-                                    item.product?.brand) && (
-                                    <div className="text-xs text-slate-500 mt-0.5">
-                                      {item.product?.company ||
-                                        item.product?.brand}
-                                    </div>
-                                  )}
-                                </div>
-                                <span className="text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                                  {item.productCode?.code || "—"}
-                                </span>
-                                <span className="text-xs font-bold text-teal-700 bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md whitespace-nowrap">
-                                  ×{item.quantity}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-
-                        {/* CARAGE */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          <span className="text-slate-600 font-medium">
-                            {formatCurrency(sale.carage || 0)}
-                          </span>
-                        </td>
-
-                        {/* TOTAL AMOUNT */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          <span className="text-slate-900 font-bold text-[13px]">
-                            {formatCurrency(sale.totalAmount)}
-                          </span>
-                        </td>
-
-                        {/* STATUS */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          {(() => {
-                            const map = {
-                              pending:
-                                "bg-amber-50 text-amber-700 border-amber-200",
-                              completed:
-                                "bg-blue-50 text-blue-700 border-blue-200",
-                              cancelled:
-                                "bg-rose-50 text-rose-600 border-rose-200",
-                            };
-                            const dot = {
-                              pending: "bg-amber-400",
-                              completed: "bg-blue-500",
-                              cancelled: "bg-rose-400",
-                            };
-                            return (
-                              <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border capitalize ${map[sale.status] || "bg-slate-100 text-slate-600 border-slate-200"}`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${dot[sale.status] || "bg-slate-400"}`}
-                                />
-                                {sale.status}
-                              </span>
-                            );
-                          })()}
-                        </td>
-
-                        {/* DATE */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          <div className="flex flex-col">
-                            <span className="text-slate-700 text-xs font-medium">
-                              <FormattedTime timestamp={sale.createdAt} />
-                            </span>
-                          </div>
-                        </td>
-
-                        {/* PAYMENT METHOD */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          {(() => {
-                            const map = {
-                              cash: "bg-emerald-50 text-emerald-700 border-emerald-200",
-                              banktransfer:
-                                "bg-blue-50 text-blue-700 border-blue-200",
-                              credit:
-                                "bg-orange-50 text-orange-700 border-orange-200",
-                            };
-                            const method = normalizePaymentMethod(
-                              sale.paymentMethod,
-                            );
-                            const label =
-                              method === "banktransfer"
-                                ? "Bank Transfer"
-                                : method
-                                  ? method.charAt(0).toUpperCase() +
-                                    method.slice(1)
-                                  : "—";
-                            return (
-                              <span
-                                className={`inline-flex items-center px-2.5 py-1 text-xs font-semibold rounded-full border ${map[method] || "bg-slate-100 text-slate-500 border-slate-200"}`}
-                              >
-                                {label}
-                              </span>
-                            );
-                          })()}
-                        </td>
-
-                        {/* PAYMENT STATUS */}
-                        <td className="px-4 py-4 whitespace-nowrap">
-                          {(() => {
-                            const info = paymentInfoBySaleId.get(
-                              String(getId(sale)),
-                            );
-                            const status =
-                              info?.paymentStatus ||
-                              sale.paymentStatus ||
-                              "unpaid";
-                            const remaining =
-                              info?.remainingAmount ??
-                              Math.max(Number(sale.totalAmount || 0), 0);
-                            const map = {
-                              paid: "bg-emerald-50 text-emerald-700 border-emerald-200",
-                              partial: "bg-sky-50 text-sky-700 border-sky-200",
-                              unpaid:
-                                "bg-rose-50 text-rose-600 border-rose-200",
-                            };
-                            const dot = {
-                              paid: "bg-emerald-500",
-                              partial: "bg-sky-500",
-                              unpaid: "bg-rose-400",
-                            };
-                            return (
-                              <div className="flex flex-col gap-1">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 w-fit px-2.5 py-1 text-xs font-semibold rounded-full border capitalize ${map[status] || "bg-slate-100 text-slate-600 border-slate-200"}`}
-                                >
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full ${dot[status] || "bg-slate-400"}`}
-                                  />
-                                  {status}
-                                </span>
-                                {/* {status !== "paid" && (
-                                  <span className="text-xs text-slate-400 font-medium">
-                                    Due: {formatCurrency(remaining)}
-                                  </span>
-                                )} */}
-                              </div>
-                            );
-                          })()}
-                        </td>
-
-                        {/* STICKY ACTIONS */}
-                        <td
-                          className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                          style={{
-                            boxShadow: "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                          }}
-                        >
-                          <div className="flex justify-center">
-                            <div className="flex items-center justify-center gap-2 overflow-hidden">
-                              <Tooltip
-                                content={
-                                  sale.hasActiveFulfillment
-                                    ? "Locked — this sale has a fulfillment in progress or completed. Manage it from Fulfillment instead."
-                                    : "Edit sale"
-                                }
-                              >
-                                <Button
-                                  type="button"
-                                  onClick={() => handleEditClick(sale)}
-                                  variant="info"
-                                  aria-label="Edit sale"
-                                  size="sm"
-                                  className="metal-btn"
-                                  disabled={sale.hasActiveFulfillment}
-                                >
-                                  <MdEdit size={16} />
-                                </Button>
-                              </Tooltip>
-                              {/* <div className="w-px h-5 bg-slate-200" /> */}
-                              <Tooltip content="Print Bill">
-                                <Button
-                                  type="button"
-                                  onClick={() => openBillPreview(sale)}
-                                  variant="orange"
-                                  aria-label="Print Bill"
-                                  size="sm"
-                                  className="metal-btn"
-                                >
-                                  <PiInvoiceBold size={16} />
-                                </Button>
-                              </Tooltip>
-                              {/* <div className="w-px h-5 bg-slate-200" /> */}
-                              <Tooltip content="Download Bill">
-                                <Button
-                                  type="button"
-                                  onClick={() => handleDownloadBillOnly(sale)}
-                                  variant="violet"
-                                  aria-label="Download Bill"
-                                  size="sm"
-                                  className="metal-btn"
-                                >
-                                  <CgSoftwareDownload size={18} />
-                                </Button>
-                              </Tooltip>
-                            </div>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="min-w-[1000px]">
+              <div className={`${SALE_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                <span>Sale</span>
+                <span>Customer</span>
+                <span>Product</span>
+                <span className="text-right">Qty</span>
+                <span>Status</span>
+                <span className="text-right">Total</span>
+                <span className="text-right">Paid</span>
+                <span className="text-right">Due</span>
+                <span className="sr-only">Actions</span>
               </div>
+
+              {visibleSales.map((sale) => {
+                const saleId = String(getId(sale));
+                const info = paymentInfoBySaleId.get(saleId);
+                const cancelled = sale.status === "cancelled";
+                const total = Number(sale.totalAmount || 0);
+                const paid = cancelled ? 0 : Number(info?.paidAmount ?? 0);
+                const due = cancelled ? 0 : Number(info?.remainingAmount ?? total);
+                const payStatus = cancelled
+                  ? "cancelled"
+                  : info?.paymentStatus || sale.paymentStatus || "unpaid";
+                const pill = SALE_PAY_PILLS[payStatus] || SALE_PAY_PILLS.unpaid;
+                const PillIcon = pill.Icon;
+                const products = Array.isArray(sale.products) ? sale.products : [];
+                const expanded = Boolean(expandedSales[saleId]);
+                const shownProducts = expanded ? products : products.slice(0, 1);
+                const totalQty = products.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+                const code = sale.temporaryNumber || sale.invoiceNumber || "—";
+
+                return (
+                  <div
+                    key={saleId}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`View details for ${code}`}
+                    onClick={(event) => {
+                      if (event.target.closest("button, a, input, select, [role=menu]")) return;
+                      setViewSaleId(saleId);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setViewSaleId(saleId);
+                      }
+                    }}
+                    className={`${SALE_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                  >
+                    <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                    <span className="min-w-0">
+                      <button
+                        type="button"
+                        aria-label={`${code}. Open bill`}
+                        onClick={() => openBillPreview(sale)}
+                        className="block rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+                      >
+                        <span className="souq-code">{code}</span>
+                      </button>
+                      <span className="mt-1 block text-[12px] text-souq-muted">
+                        <FormattedTime timestamp={sale.realSaleAt || sale.createdAt} />
+                      </span>
+                    </span>
+                    <span className="min-w-0 font-semibold">{sale.customerName || "—"}</span>
+                    <span className="min-w-0">
+                      {shownProducts.map((item) => (
+                        <span key={getId(item.productCode) || getId(item)} className="mb-1.5 block last:mb-0">
+                          <span className="mb-1 block"><span className="souq-code">{item.productCode?.code || "—"}</span></span>
+                          <span className="block leading-[18px]">{item.product?.name || "N/A"}</span>
+                        </span>
+                      ))}
+                      {products.length > 1 && (
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-label={expanded ? `Show fewer products in ${code}` : `See all products in ${code}`}
+                          onClick={() => setExpandedSales((prev) => ({ ...prev, [saleId]: !prev[saleId] }))}
+                          className="mt-[3px] text-[12.5px] font-semibold text-souq-blue-ink hover:underline"
+                        >
+                          {expanded ? "Show less" : `+${products.length - 1} more`}
+                        </button>
+                      )}
+                    </span>
+                    <span className="text-right tabular-nums">{totalQty}</span>
+                    <span className="flex flex-col items-start gap-1">
+                      <span className={`souq-pill ${pill.cls}`}>
+                        <PillIcon aria-hidden="true" />
+                        {pill.label}
+                      </span>
+                      {sale.status === "pending" && !cancelled && (
+                        <span className="souq-pill souq-pill-amber !min-h-[22px] !text-[11.5px]">Pending</span>
+                      )}
+                      {Boolean(sale.needsReview) && (
+                        <span title={sale.reviewReason || "Manager review needed"} className="souq-pill souq-pill-red !min-h-[22px] !text-[11.5px]">Needs review</span>
+                      )}
+                    </span>
+                    <span className="text-right font-semibold tabular-nums"><span className="mr-1 font-medium text-souq-muted">Rs</span>{total.toLocaleString()}</span>
+                    {paid > 0 ? (
+                      <span className="text-right tabular-nums"><span className="mr-1 font-medium text-souq-muted">Rs</span>{paid.toLocaleString()}</span>
+                    ) : (
+                      <span className="text-right text-souq-muted">—</span>
+                    )}
+                    {due > 0 ? (
+                      <span className="text-right tabular-nums"><span className="mr-1 font-medium text-souq-muted">Rs</span>{due.toLocaleString()}</span>
+                    ) : (
+                      <span className="text-right text-souq-muted">—</span>
+                    )}
+                    <RowActionsMenu
+                      label={`Actions for ${code}`}
+                      items={[
+                        { label: "View details", icon: Eye, onClick: () => setViewSaleId(saleId) },
+                        {
+                          label: "Edit sale",
+                          icon: Pencil,
+                          onClick: () => handleEditClick(sale),
+                          disabled: Boolean(sale.hasActiveFulfillment),
+                          hint: "Locked — this sale has a fulfillment in progress or completed. Manage it from Fulfillment instead.",
+                        },
+                        canReceivePayment && !cancelled && due > 0 && { label: "Receive payment", icon: CreditCard, onClick: () => navigate("/payments?new=1") },
+                        { label: "View invoice", icon: Receipt, onClick: () => navigate("/invoices") },
+                        { label: "Print bill", icon: Printer, onClick: () => openBillPreview(sale) },
+                        { label: "Download bill", icon: Download, onClick: () => handleDownloadBillOnly(sale) },
+                        canDeleteSale && {
+                          label: "Delete sale",
+                          icon: Trash2,
+                          danger: true,
+                          onClick: () => setDeleteTarget({ id: saleId, code }),
+                          disabled: Boolean(sale.hasActiveFulfillment),
+                          hint: "Locked — this sale has a fulfillment in progress or completed.",
+                        },
+                      ].filter(Boolean)}
+                    />
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+          <span className="text-[12.5px] text-souq-muted">
+            {pagination.totalItems > 0
+              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} sales`
+              : "No sales yet"}
+          </span>
+          <TablePagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            pageSize={pagination.pageSize}
+            onPageChange={setCurrentPage}
+          />
+        </div>
+      </section>
+      <SaleViewDrawer
+        saleId={viewSaleId}
+        open={viewSaleId !== null}
+        onClose={() => setViewSaleId(null)}
+        canEdit={canEditSale}
+        canReceive={canReceivePayment}
+        onEdit={(id) => {
+          const target = (Array.isArray(getallsales) ? getallsales : []).find((x) => String(getId(x)) === String(id));
+          setViewSaleId(null);
+          if (target) handleEditClick(target);
+        }}
+        onReceivePayment={() => navigate("/payments?new=1")}
+        onViewInvoice={(sale) => navigate(sale?.invoice ? `/invoice/${sale.invoice}` : "/invoices")}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this sale?"
+        description={`This permanently deletes ${deleteTarget?.code || "this sale"} and its records. This can't be undone.`}
+        confirmText="Delete sale"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          dispatch(DeleteSales(target.id));
+        }}
       />
       <BarcodeScannerModal
         open={showScanner}

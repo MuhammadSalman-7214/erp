@@ -2,17 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  input:not([type="password"]):not([type="checkbox"]):not([type="radio"]):not(
-      [type="number"]
-    ):not([type="date"]):not([type="datetime-local"]):not([type="month"]):not(
-      [type="week"]
-    ):not([type="time"]):not([type="file"]),
-  textarea,
-  select {
-    text-transform: uppercase;
-  }
+html,
+body,
+#root {
+  min-height: 100%;
+}
 
+body {
+  min-width: 320px;
+  overflow-x: hidden;
+}
+
+@layer base {
   input[type="number"] {
     appearance: textfield;
     -moz-appearance: textfield;
@@ -23,6 +24,355 @@
     margin: 0;
     -webkit-appearance: none;
   }
+}
+
+/* InventorySouq visual system: clean canvas, soft cards, and teal-to-blue accents. */
+:root {
+  --erp-ink: #1d1f23;
+  --erp-muted: #5e636b;
+  --erp-line: #e1e5ea;
+  --erp-teal: #02c7b0;
+  --erp-blue: #1998fd;
+  --erp-gradient: linear-gradient(135deg, #02c7b0 0%, #1998fd 100%);
+}
+
+body {
+  color: var(--erp-ink);
+  background: #f9f9f9;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+.erp-shell {
+  background: #f9f9f9 !important;
+}
+
+.erp-sidebar {
+  top: 12px;
+  bottom: 12px;
+  left: 12px;
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
+  border-radius: 26px;
+  border-color: var(--erp-line);
+  background:
+    radial-gradient(135% 44% at 0% 100%, rgba(2, 199, 176, .28), transparent 76%),
+    radial-gradient(105% 34% at 0% 84%, rgba(25, 152, 253, .16), transparent 72%),
+    #fff;
+  box-shadow: 0 12px 36px rgba(28, 48, 62, .07);
+}
+
+@media (min-width: 768px) {
+  .erp-sidebar.w-64 { width: 250px; }
+  .erp-sidebar.w-14 { width: 72px; }
+}
+
+.erp-sidebar.w-14 .erp-nav-item {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.erp-sidebar.w-14 .erp-nav-item[aria-current="page"]::before {
+  left: -14px;
+}
+
+.erp-nav-item:focus-visible {
+  outline: 2px solid #0a4f8f;
+  outline-offset: 2px;
+}
+
+/* ---- Design-system building blocks (use these in every redesigned page) ---- */
+.souq-card {
+  border: 1px solid var(--erp-line);
+  border-radius: 20px;
+  background: #fff;
+  padding: 20px 22px;
+}
+
+.souq-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--erp-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.souq-overline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #087568;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+
+.souq-overline::after {
+  flex: 1;
+  height: 1px;
+  background: #a9ebe3;
+  content: "";
+}
+
+.souq-code {
+  display: inline-block;
+  border: 1px solid #d5dae0;
+  border-radius: 6px;
+  background: #f4f6f8;
+  padding: 1px 7px;
+  color: #2b2f35;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+
+.souq-field-error {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #C0243B;
+}
+
+.souq-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  border-radius: 10px;
+  padding: 0 12px 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.souq-pill svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.souq-pill-green { background: #e1f6ea; color: #167a47; }
+.souq-pill-amber { background: #fbf1d9; color: #8a5a00; }
+.souq-pill-red { background: #fdecee; color: #c0243b; }
+.souq-pill-blue { background: #e6f1fd; color: #0b5fc9; }
+.souq-pill-orange { background: #fdf1e4; color: #b45309; }
+.souq-pill-purple { background: #f0e8fd; color: #7e22ce; }
+.souq-pill-magenta { background: #fbeafc; color: #a21caf; }
+.souq-pill-cyan { background: #e4f5f8; color: #0b7285; }
+.souq-pill-gray { background: #edf0f3; color: #5e636b; }
+
+.erp-brand {
+  min-height: 66px;
+  padding-inline: 14px;
+  border-color: rgba(225, 229, 234, .75);
+}
+
+.erp-brand h1 {
+  background: var(--erp-gradient);
+  background-clip: text;
+  color: transparent;
+  letter-spacing: -.035em;
+}
+
+.erp-nav-item {
+  min-height: 44px;
+  margin-block: 2px;
+  border: 1px solid transparent;
+  padding-inline: 12px;
+  color: #2b2f35;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.erp-nav-item:hover {
+  background: rgba(255, 255, 255, .78);
+  color: #087568;
+}
+
+.erp-nav-item.active,
+.erp-nav-item[aria-current="page"] {
+  border-color: #a9ebe3;
+  background:
+    radial-gradient(130% 110% at 0% 100%, rgba(2, 199, 176, .2), transparent 62%),
+    #fff;
+  box-shadow: 0 1px 3px rgba(20, 30, 40, .06);
+  color: #1d1f23;
+  font-weight: 600;
+}
+
+.erp-nav-item[aria-current="page"]::before {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: -14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--erp-gradient);
+  content: "";
+}
+
+/* Collapsible sidebar group: connector line + sub-links (design: .sw / .sb) */
+.erp-sub {
+  margin: 2px 0 4px;
+}
+/* One wrapper per sub-link: its own line plus a 12px tick at mid-height. The
+   vertical margin leaves a gap, so each item's line stands apart. */
+.erp-sw {
+  position: relative;
+  margin: 4px 0 4px 22px;
+  padding-left: 18px;
+}
+.erp-sw::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: #d3dbe2;
+  content: "";
+}
+.erp-sw::after {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 12px;
+  height: 1px;
+  background: #d3dbe2;
+  content: "";
+}
+.erp-sub-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  border-radius: 10px;
+  padding-inline: 12px;
+  color: #2b2f35;
+  font-size: 14px;
+  font-weight: 500;
+}
+.erp-sub-item:hover {
+  background: rgba(255, 255, 255, .78);
+}
+.erp-sub-item:focus-visible {
+  outline: 2px solid #0a4f8f;
+  outline-offset: 2px;
+}
+.erp-sub-item[aria-current="page"] {
+  background: #eafaf8;
+  color: #087568;
+  font-weight: 600;
+}
+.erp-sub-item[aria-current="page"]::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -54px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--erp-gradient);
+  content: "";
+}
+
+.erp-topbar {
+  min-height: 68px;
+  margin: 10px 12px 0;
+  border-radius: 18px;
+  border-color: rgba(225, 229, 234, .9);
+  box-shadow: 0 6px 22px rgba(28, 48, 62, .06);
+}
+
+.erp-topbar h1 {
+  color: var(--erp-ink);
+  letter-spacing: -.025em;
+}
+
+.erp-shell main {
+  color: var(--erp-ink);
+}
+
+.erp-shell main h2 {
+  color: var(--erp-ink);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  text-transform: none;
+}
+
+.erp-dashboard .shadow-\[0_0_6px_rgba\(15\,23\,42\,0\.2\)\] {
+  box-shadow: 0 4px 18px rgba(28, 48, 62, .055);
+}
+
+.erp-dashboard .rounded-lg {
+  border-radius: 18px;
+}
+
+.erp-dashboard .rounded-xl {
+  border-radius: 16px;
+}
+
+.erp-shell main .bg-white {
+  border-color: var(--erp-line);
+}
+
+.erp-shell main section.bg-white,
+.erp-shell main div.bg-white.rounded-lg,
+.erp-shell main div.bg-white.rounded-xl,
+.erp-shell main div.bg-white.rounded-2xl {
+  border: 1px solid var(--erp-line);
+  border-radius: 20px;
+  box-shadow: 0 4px 18px rgba(28, 48, 62, .045);
+}
+
+.erp-shell main table {
+  border-color: var(--erp-line);
+}
+
+.erp-shell main th {
+  color: #5e636b;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .025em;
+}
+
+.erp-shell main input:not([type="checkbox"]):not([type="radio"]),
+.erp-shell main select,
+.erp-shell main textarea {
+  border-radius: 12px;
+}
+
+.erp-shell main input:focus,
+.erp-shell main select:focus,
+.erp-shell main textarea:focus {
+  --tw-ring-color: rgba(2, 199, 176, .35);
+  border-color: #02c7b0;
+}
+
+.erp-shell main button.bg-teal-600,
+.erp-shell main button.bg-teal-700,
+.erp-shell main a.bg-teal-600,
+.erp-shell main a.bg-teal-700 {
+  border: 0;
+  background-image: var(--erp-gradient);
+  box-shadow: 0 5px 14px rgba(2, 199, 176, .16);
+}
+
+.erp-shell main button.bg-teal-600:hover,
+.erp-shell main button.bg-teal-700:hover,
+.erp-shell main a.bg-teal-600:hover,
+.erp-shell main a.bg-teal-700:hover {
+  filter: brightness(.96);
+}
+
+@media (max-width: 767px) {
+  .erp-sidebar { left: 8px; top: 8px; bottom: 8px; height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); }
+  .erp-topbar { margin: 8px 8px 0; min-height: 62px; }
 }
 
 .metal-btn {

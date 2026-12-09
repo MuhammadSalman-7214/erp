@@ -209,9 +209,17 @@ module.exports.getFulfillments = async (req, res) => {
     }
 
     const fulfillments = await query(
-      `SELECT f.*, w.name AS warehouseName
+      `SELECT f.*, w.name AS warehouseName,
+              COALESCE(NULLIF(s.invoiceNumber, ''), s.temporaryNumber) AS saleNumber,
+              s.customerName AS customerName,
+              c.contact_address AS customerAddress,
+              c.contact_phone AS customerPhone,
+              (SELECT COALESCE(SUM(fl.quantity), 0) FROM fulfillment_lines fl
+                WHERE fl.fulfillment_id = f.id) AS totalQty
        FROM fulfillments f
        INNER JOIN warehouses w ON w.id = f.warehouse_id
+       LEFT JOIN sales s ON s.id = f.sale_id AND s.user_id = f.user_id
+       LEFT JOIN customers c ON c.id = s.customer AND c.user_id = f.user_id
        WHERE ${conditions.join(" AND ")}
        ORDER BY f.createdAt DESC`,
       params,

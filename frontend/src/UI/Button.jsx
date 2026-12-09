@@ -2,26 +2,28 @@ import React, { forwardRef } from "react";
 
 const joinClasses = (...classes) => classes.filter(Boolean).join(" ").trim();
 
+// InventorySouq design system: gradient primary with white on-brand text (never
+// white), 44px minimum control height, 12px radius.
 const variantStyles = {
   primary:
-    "bg-gradient-to-r from-teal-600 to-cyan-600 text-white hover:text-teal-900 shadow-[0_8px_20px_rgba(13,148,136,0.28)] transition hover:from-teal-500 hover:to-cyan-500 ",
+    "border border-transparent bg-souq-primary text-souq-on-brand shadow-[0_5px_14px_rgba(2,199,176,0.16)] hover:brightness-95 focus-visible:ring-souq-teal",
   secondary:
-    "bg-slate-800 text-white shadow-sm hover:bg-white hover:text-slate-800 hover:border-slate-800 focus-visible:ring-slate-400",
+    "border border-transparent bg-souq-violet text-white hover:brightness-95 focus-visible:ring-souq-violet",
   outline:
-    "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-400",
+    "border border-souq-line-control bg-white text-souq-ink hover:bg-souq-subtle focus-visible:ring-souq-blue",
   ghost:
-    "bg-transparent text-slate-700 hover:bg-slate-100 focus-visible:ring-slate-400",
-  danger: "text-red-500 hover:text-red-600",
-  info: " text-blue-600 hover:text-blue-700",
-  orange: "text-orange-500 hover:text-orange-700",
-  emerald: "text-emerald-600 hover:text-emerald-700",
-  violet: "text-violet-600 hover:text-violet-700 ",
+    "bg-transparent text-souq-ink-soft hover:bg-souq-control focus-visible:ring-souq-blue",
+  danger: "text-red-600 hover:bg-red-50 hover:text-red-700 focus-visible:ring-red-400",
+  info: "text-souq-blue-ink hover:bg-souq-blue-wash focus-visible:ring-souq-blue",
+  orange: "text-souq-orange-ink hover:bg-souq-orange-wash focus-visible:ring-souq-orange",
+  emerald: "text-souq-teal-ink hover:bg-souq-teal-wash focus-visible:ring-souq-teal",
+  violet: "text-souq-violet-ink hover:bg-souq-violet-wash focus-visible:ring-souq-violet",
 };
 
 const sizeStyles = {
-  sm: "px-2 py-2 text-sm",
-  middle: "px-3.5 py-2.5 text-sm",
-  lg: "px-5 py-3 text-base",
+  sm: "min-h-[36px] px-3 py-1.5 text-[13px]",
+  middle: "min-h-tap px-4 py-2.5 text-sm",
+  lg: "min-h-[50px] px-5 py-3 text-[15px]",
 };
 
 const Button = forwardRef(function Button(
@@ -48,7 +50,7 @@ const Button = forwardRef(function Button(
       disabled={isDisabled}
       aria-busy={loading || undefined}
       className={joinClasses(
-        " inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70",
+        "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-70",
         variantStyles[variant] || variantStyles.primary,
         sizeStyles[size] || sizeStyles.middle,
         className,

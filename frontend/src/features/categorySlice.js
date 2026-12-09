@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
 import toast from "react-hot-toast";
 import { uppercasePayload } from "../lib/uppercasePayload";
+import { submitOfflineMutation } from "../lib/offlineMutations";
 
 const initialState = {
   getallCategory: [],
@@ -14,16 +15,10 @@ const initialState = {
 
 export const CreateCategory = createAsyncThunk(
   "category/createcategory",
-  async (Category, { rejectWithValue }) => {
+  async (Category, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.post(
-        "category",
-        uppercasePayload(Category),
-        {
-          withCredentials: true,
-        },
-      );
-      return response.data;
+      const payload = uppercasePayload(Category);
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "POST", url: "category", payload, entityType: "category", entityLabel: `Category: ${payload.name || "New entry"}` });
     } catch (error) {
       console.error("CreateCategory error:", error.response || error);
       return rejectWithValue(
@@ -36,7 +31,7 @@ export const CreateCategory = createAsyncThunk(
 export const gettingallCategory = createAsyncThunk(
   "category/getcategory",
   async (
-    { page = 1, pageSize = 5, sortDir = "desc" } = {},
+    { page = 1, pageSize = 1000, sortDir = "desc" } = {},
     { rejectWithValue },
   ) => {
     try {
@@ -78,16 +73,10 @@ export const SearchCategory = createAsyncThunk(
 
 export const UpdateCategory = createAsyncThunk(
   "category/updatecategory",
-  async ({ id, data }, { rejectWithValue }) => {
+  async ({ id, data }, { rejectWithValue, getState }) => {
     try {
-      const response = await axiosInstance.put(
-        `category/${id}`,
-        { updatedCategory: uppercasePayload(data) },
-        {
-          withCredentials: true,
-        },
-      );
-      return response.data;
+      const payload = { updatedCategory: uppercasePayload(data) };
+      return await submitOfflineMutation({ user: getState()?.auth?.user, method: "PUT", url: `category/${id}`, payload, entityType: "category", entityLabel: `Category: ${data?.name || "Update"}` });
     } catch (error) {
       return rejectWithValue(error.response?.data?.message || "Update failed");
     }
@@ -119,7 +108,7 @@ const categorySlice = createSlice({
       })
       .addCase(CreateCategory.fulfilled, (state, action) => {
         state.iscreatedCategory = false;
-        if (Array.isArray(state.getallCategory)) {
+        if (!action.payload?.offlinePending && Array.isArray(state.getallCategory)) {
           state.getallCategory.unshift(action.payload);
         }
       })
@@ -139,6 +128,7 @@ const categorySlice = createSlice({
         );
       })
       .addCase(UpdateCategory.fulfilled, (state, action) => {
+        if (action.payload?.offlinePending) return;
         const updatedCategory = action.payload;
         state.getallCategory = state.getallCategory.map((cat) =>
           cat.id === updatedCategory.id ? updatedCategory : cat,

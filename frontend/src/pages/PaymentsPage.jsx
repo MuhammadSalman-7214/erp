@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { ArrowDownLeft, ArrowUpRight, Banknote, Plus, Search, Wallet } from "lucide-react";
 import axiosInstance from "../lib/axios";
 import toast from "react-hot-toast";
 import NoData from "../Components/NoData";
+import DrawerPanel from "../Components/DrawerPanel";
+import KpiCard from "../Components/KpiCard";
 import useKeyboardDropdown from "../hooks/useKeyboardDropdown";
-import DateSortHeader from "../Components/DateSortHeader";
 import { formatDateLabel, sortByDateValue } from "../lib/dateFormat";
 import { uppercasePayload } from "../lib/uppercasePayload";
 import {
@@ -11,11 +13,23 @@ import {
   validateNumberInput,
   validateTextInput,
 } from "../lib/formValidation";
-import { Button, Inputfield, SelectDropdown } from "../UI";
-import DrawerPanel from "../Components/DrawerPanel";
-import { IoMdAdd, IoMdSearch } from "react-icons/io";
+import { Button } from "../UI";
 import { useSelector } from "react-redux";
+import { useLocation, useSearchParams } from "react-router-dom";
 import TablePagination from "../UI/TablePagination";
+import { addOfflineMutation, canStartOfflineEntry, createOfflineRequestId, getOfflineScope, nextTemporarySaleNumber } from "../lib/offlineOutbox";
+
+const FORM_LABEL = "mb-1.5 block text-[13px] font-medium text-souq-ink";
+const FORM_FIELD =
+  "min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]";
+const PAYMENT_GRID = "grid grid-cols-[110px_110px_minmax(150px,1.3fr)_110px_110px_minmax(120px,1fr)_130px] gap-3 px-[22px]";
+const OPEN_GRID = "grid grid-cols-[100px_minmax(150px,1.4fr)_130px_120px_130px_120px] gap-3 px-[22px]";
+const FILTER_SELECT = "min-h-[48px] rounded-xl border-0 bg-souq-control px-3.5 text-sm text-souq-ink outline-none focus:shadow-[0_0_0_2px_#7A5AF9]";
+const METHOD_LABELS = { cash: "Cash", bank_transfer: "Bank transfer", banktransfer: "Bank transfer", card: "Card", upi: "UPI", paypal: "PayPal", cheque: "Cheque", other: "Other" };
+const methodLabel = (value) => METHOD_LABELS[String(value || "").toLowerCase()] || String(value || "—").replace(/_/g, " ");
+const isPurchaseInvoice = (inv) => String(inv?.invoiceType || "").toLowerCase().includes("purchase");
+const invoiceParty = (inv) => (isPurchaseInvoice(inv) ? inv?.vendor?.name : inv?.customerId?.name || inv?.customer?.name) || "—";
+const monthStart = (offset = 0) => new Date(new Date().getFullYear(), new Date().getMonth() + offset, 1).getTime();
 
 const getLocalDateInputValue = (date = new Date()) => {
   const offsetMinutes = date.getTimezoneOffset();
@@ -62,7 +76,7 @@ function PaymentsPage() {
     totalPages: 1,
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [vendors, setVendors] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [type, setType] = useState("received");
@@ -81,9 +95,17 @@ function PaymentsPage() {
   const [paymentDateSort, setPaymentDateSort] = useState("asc");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [allPayments, setAllPayments] = useState([]);
+  const [openInvoices, setOpenInvoices] = useState([]);
+  const [invoiceId, setInvoiceId] = useState("");
+  const [methodFilter, setMethodFilter] = useState("all");
+  const [tab, setTab] = useState("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const locationKey = useLocation().key;
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [summary, setSummary] = useState({ customers: [], vendors: [] });
   const [query, setquery] = useState("");
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
+  const user = useSelector((state) => state.auth.user);
 
   const getId = (value) => value?.id ?? value?.id ?? value;
 
@@ -102,6 +124,15 @@ function PaymentsPage() {
     }
   };
 
+  const fetchSummary = async () => {
+    try {
+      const res = await axiosInstance.get("/payment/summary");
+      setSummary({ customers: res.data?.customers || [], vendors: res.data?.vendors || [] });
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   const fetchDropdownData = async () => {
     try {
       const [vendorsRes, customersRes] = await Promise.all([
@@ -115,9 +146,36 @@ function PaymentsPage() {
     }
   };
 
+  // Every payment (for the totals and month-on-month change) and every
+  // invoice that still has something due (for the "against" picker).
+  const fetchAllPayments = async () => {
+    try {
+      const res = await axiosInstance.get("/payment");
+      setAllPayments(res.data.payments || []);
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const fetchOpenInvoices = async () => {
+    try {
+      const res = await axiosInstance.get("/invoice/", { params: { page: 1, pageSize: 100, sortDir: "desc" } });
+      setOpenInvoices(
+        (res.data.data || []).filter(
+          (inv) => Number(inv.dueAmount || 0) > 0 && !["cancelled", "draft"].includes(String(inv.status || "").toLowerCase()),
+        ),
+      );
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
   useEffect(() => {
     fetchPayments(currentPage);
     fetchDropdownData();
+    fetchSummary();
+    fetchAllPayments();
+    fetchOpenInvoices();
   }, [currentPage, paymentDateSort]);
 
   useEffect(() => {
@@ -231,12 +289,12 @@ function PaymentsPage() {
       return;
     }
 
-    if (partyType === "customer" && !customerId) {
+    if (!invoiceId && partyType === "customer" && !customerId) {
       toast.error("Customer is required");
       return;
     }
 
-    if (partyType === "vendor" && !vendorId) {
+    if (!invoiceId && partyType === "vendor" && !vendorId) {
       toast.error("Vendor is required");
       return;
     }
@@ -271,18 +329,72 @@ function PaymentsPage() {
       partyType,
       paidAt: dateCheck.value,
       description: uppercasePayload(descriptionCheck.value),
+      ...(method === "banktransfer" && descriptionCheck.value.trim() ? { reference: descriptionCheck.value.trim() } : {}),
     };
 
-    if (partyType === "customer") payload.customerId = customerId;
+    if (invoiceId) {
+      // Against an invoice: the server takes the party from the invoice itself.
+      payload.invoice = Number(invoiceId);
+    } else {
+      if (partyType === "customer") payload.customerId = customerId;
 
-    if (partyType === "vendor") {
-      payload.vendor = vendorId || undefined;
+      if (partyType === "vendor") {
+        payload.vendor = vendorId || undefined;
+      }
+    }
+    if (descriptionCheck.value.trim() && !payload.reference) {
+      payload.reference = descriptionCheck.value.trim().slice(0, 100);
     }
 
+    const offlineAtSave = typeof navigator !== "undefined" && !navigator.onLine;
+    const paymentMethod = String(method || "").toLowerCase().replace(/[ _-]/g, "");
+    const offlineAllowed = Boolean(user?.offlineEnabled) && partyType === "customer" && type === "received" && !invoiceId && ["cash", "banktransfer"].includes(paymentMethod);
+    if (offlineAtSave && !offlineAllowed) {
+      toast.error(user?.offlineEnabled ? "Only customer cash or bank-transfer receipts can be saved offline." : "Offline work is not enabled for this business.");
+      return;
+    }
+    if (offlineAtSave) {
+      const permission = await canStartOfflineEntry(user);
+      if (!permission.allowed) {
+        toast.error(permission.message);
+        return;
+      }
+    }
+    if (offlineAtSave && paymentMethod === "banktransfer" && !descriptionCheck.value.trim()) {
+      toast.error("Enter the bank transfer reference before saving offline.");
+      return;
+    }
+
+    const scope = getOfflineScope(user);
+    const requestId = createOfflineRequestId();
     try {
       setIsSubmitting(true);
-      await axiosInstance.post("/payment", payload);
-      toast.success("Payment recorded");
+      if (offlineAtSave) {
+        const temporaryNumber = await nextTemporarySaleNumber();
+        await addOfflineMutation({
+          method: "POST",
+          url: "payment/offline-sync",
+          payload: {
+            ...payload,
+            temporaryNumber,
+            deviceId: temporaryNumber.split("-")[1],
+            offlineCreatedAt: new Date().toISOString(),
+            referenceNumber: paymentMethod === "banktransfer" ? descriptionCheck.value.trim() : undefined,
+          },
+          scope,
+          requestId,
+          entityType: "payment",
+          entityLabel: `Payment ${temporaryNumber}`,
+          kind: "payment.create",
+        });
+        toast.success(`Saved on this device - not yet on the server. ${temporaryNumber}`);
+      } else {
+        await axiosInstance.post("/payment", payload, {
+          silent: true,
+          headers: { "Idempotency-Key": requestId },
+        });
+        toast.success("Payment recorded");
+      }
       setAmount("");
       setCustomerId("");
       setVendorId("");
@@ -293,23 +405,37 @@ function PaymentsPage() {
       setDescription("");
       setPaidAt(getLocalDateInputValue());
       fetchPayments(currentPage);
+      fetchSummary();
+      fetchAllPayments();
+      fetchOpenInvoices();
+      closeForm();
     } catch (error) {
       console.error(error);
-      toast.error("Failed to record payment");
+      const status = error?.response?.status;
+      if (!offlineAtSave && (!error.response || status === 401 || status === 429 || status >= 500)) {
+        try {
+          const temporaryNumber = await nextTemporarySaleNumber();
+          await addOfflineMutation({
+            method: "POST",
+            url: "payment",
+            payload,
+            scope,
+            requestId,
+            entityType: "payment",
+            entityLabel: `Payment ${temporaryNumber}`,
+            kind: "payment.create",
+          });
+          toast.success(`Saved on this device - not yet on the server. ${temporaryNumber}`);
+          closeForm();
+        } catch (storageError) {
+          toast.error(storageError.message || "Could not save the payment on this device.");
+        }
+      } else {
+        toast.error(error?.response?.data?.message || "Failed to record payment");
+      }
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const getRowStyle = (paymentType = "") => {
-    const normalizedType = String(paymentType).trim().toLowerCase();
-    if (normalizedType === "received") {
-      return "bg-amber-50/70 hover:bg-amber-100/80 border-amber-200";
-    }
-    if (normalizedType === "paid") {
-      return "bg-emerald-50/70 hover:bg-emerald-100/80 border-[#40de90]";
-    }
-    return "bg-white hover:bg-slate-50 border-slate-200";
   };
 
   const sortedPayments = useMemo(() => {
@@ -339,6 +465,7 @@ function PaymentsPage() {
         payment.description || payment.notes,
       );
       const methodValue = normalizeString(payment.method);
+      const referenceValue = normalizeString(`${payment.invoice?.invoiceNumber || ""} ${payment.reference || ""}`);
       const dateValue = normalizeString(payment.paidAt || payment.createdAt);
 
       return (
@@ -347,6 +474,7 @@ function PaymentsPage() {
         partyValue.includes(normalizedQuery) ||
         descriptionValue.includes(normalizedQuery) ||
         methodValue.includes(normalizedQuery) ||
+        referenceValue.includes(normalizedQuery) ||
         dateValue.includes(normalizedQuery)
       );
     });
@@ -360,481 +488,470 @@ function PaymentsPage() {
     setDescription("");
     setCustomerId("");
     setVendorId("");
+    setInvoiceId("");
     setCustomerQuery("");
     setVendorQuery("");
     setErrors({});
     setShowCustomerOptions(false);
     setShowVendorOptions(false);
-    setIsDrawerMinimized(false);
   };
-  const openForm = (category = null) => {
+  const openForm = () => {
+    setSearchParams({ new: "1" }, { replace: true });
     setErrors({});
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
+
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
+    setSearchParams({}, { replace: true });
     resetForm();
   };
+
+  // Dashboard / sidebar links arrive as ?new=1: open the form once.
+  // The URL decides whether the create form is open: ?new=1 opens it, and any
+  // navigation without it (sidebar "List" link, browser Back) closes it. This
+  // keeps the sidebar highlight on "Add ..." while it is open.
+  useEffect(() => {
+    const wantsNew = searchParams.get("new") === "1";
+    if (wantsNew && !isFormVisible) {
+      // Links from an invoice carry the party and the amount still due, so the
+      // form opens ready to save. Read them before openForm trims the URL.
+      const prefill = {
+        party: searchParams.get("party"),
+        partyId: searchParams.get("partyId"),
+        partyName: searchParams.get("partyName"),
+        amount: searchParams.get("amount"),
+        invoice: searchParams.get("invoice"),
+      };
+      openForm();
+      if (prefill.party === "customer" || prefill.party === "vendor") {
+        setPartyType(prefill.party);
+        setType(prefill.party === "vendor" ? "paid" : "received");
+        if (prefill.party === "customer") {
+          setCustomerId(prefill.partyId || "");
+          setCustomerQuery(prefill.partyName || "");
+        } else {
+          setVendorId(prefill.partyId || "");
+          setVendorQuery(prefill.partyName || "");
+        }
+        if (Number(prefill.amount) > 0) setAmount(String(prefill.amount));
+        if (prefill.invoice) setInvoiceId(String(prefill.invoice));
+      }
+    } else if (!wantsNew && isFormVisible) {
+      closeForm();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, locationKey]);
+  // Totals and month-on-month change come from every payment, not just this page.
+  const kpis = useMemo(() => {
+    const list = allPayments;
+    const at = (p) => new Date(p.paidAt || p.createdAt || 0).getTime();
+    const isIn = (p) => normalizeString(p.type) === "received";
+    const isOut = (p) => normalizeString(p.type) === "paid";
+    const amountOf = (p) => Number(p.amount || 0);
+    const sum = (pred, from, to) => list.filter((p) => pred(p) && at(p) >= from && (!to || at(p) < to)).reduce((t, p) => t + amountOf(p), 0);
+    const delta = (cur, prev) => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : null);
+    const t0 = monthStart(0);
+    const l0 = monthStart(-1);
+    const net = (from, to) => sum(isIn, from, to) - sum(isOut, from, to);
+    return [
+      { label: "Payments recorded", value: list.length, accent: "teal", Icon: Banknote, delta: delta(list.filter((p) => at(p) >= t0).length, list.filter((p) => at(p) >= l0 && at(p) < t0).length) },
+      { label: "Money received", prefix: "Rs", value: sum(isIn, 0), accent: "blue", Icon: ArrowDownLeft, delta: delta(sum(isIn, t0), sum(isIn, l0, t0)) },
+      { label: "Money paid out", prefix: "Rs", value: sum(isOut, 0), accent: "violet", Icon: ArrowUpRight, delta: delta(sum(isOut, t0), sum(isOut, l0, t0)), upIsBad: true },
+      { label: "Net cash flow", prefix: "Rs", value: net(0), accent: "orange", Icon: Wallet, delta: delta(net(t0), net(l0, t0)) },
+    ];
+  }, [allPayments]);
+
+  const typedPayments = filteredPayments.filter(
+    (p) =>
+      (typeFilter === "all" || normalizeString(p.type) === typeFilter) &&
+      (methodFilter === "all" || String(p.method || "").toLowerCase().replace(/[ _-]/g, "") === methodFilter),
+  );
+  const againstOf = (payment) => payment.invoice?.invoiceNumber || "";
+  const refOf = (payment) => payment.reference || payment.description || payment.notes || "";
+  const partyName = (payment) =>
+    payment.partyType === "vendor"
+      ? payment.vendor?.name || "Vendor"
+      : payment.customerId?.name || payment.customer?.name || "Customer";
+
+  const optionList = (list, getLabel, onPick, activeIndex) => (
+    <ul role="listbox" className="absolute z-50 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-souq-line bg-white p-1 shadow-[0_16px_40px_rgba(28,48,62,0.16)]">
+      {list.map((item, index) => (
+        <li key={getId(item)} role="option" aria-selected={activeIndex === index}>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => onPick(item)}
+            className={`flex min-h-[44px] w-full items-center rounded-lg px-3 text-left text-sm text-souq-ink hover:bg-souq-control ${activeIndex === index ? "bg-souq-control" : ""}`}
+          >
+            {getLabel(item)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+
+  const isBank = String(method).toLowerCase().includes("bank");
+  const isReceive = type === "received";
+  const invoicesForType = openInvoices.filter((inv) => isPurchaseInvoice(inv) === !isReceive);
+  const chosenInvoice = openInvoices.find((inv) => String(inv.id) === String(invoiceId));
+  const onAccount = !invoiceId;
+
+  const pickInvoice = (value) => {
+    setInvoiceId(value);
+    const inv = openInvoices.find((x) => String(x.id) === String(value));
+    if (inv) setAmount(String(Number(inv.dueAmount || 0)));
+  };
+
+  const startPaymentFor = (inv) => {
+    const purchase = isPurchaseInvoice(inv);
+    setTab("all");
+    setType(purchase ? "paid" : "received");
+    setInvoiceId(String(inv.id));
+    setAmount(String(Number(inv.dueAmount || 0)));
+    openForm();
+  };
+
+  const openCount = openInvoices.length;
+  const toReceive = openInvoices.filter((inv) => !isPurchaseInvoice(inv)).reduce((t, inv) => t + Number(inv.dueAmount || 0), 0);
+  const toPay = openInvoices.filter(isPurchaseInvoice).reduce((t, inv) => t + Number(inv.dueAmount || 0), 0);
+
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
+    <div className="flex min-h-full w-full min-w-0 flex-col gap-[15px] bg-souq-page p-4 sm:p-5">
+      <div role="tablist" aria-label="Payments views" className="inline-flex w-fit rounded-xl bg-souq-control p-[3px]">
+        {[["all", "All payments"], ["open", "Pay & receive"]].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={tab === value}
+            onClick={() => setTab(value)}
+            className={`rounded-[10px] px-3.5 py-2 text-[13px] font-semibold transition ${tab === value ? "bg-white text-souq-ink shadow-sm" : "text-souq-muted hover:text-souq-ink"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <section aria-label="Payment totals" className="grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4">
+        {kpis.map((kpi) => (
+          <KpiCard key={kpi.label} {...kpi} />
+        ))}
+      </section>
+
+      {tab === "all" ? (
+        <>
+          <section aria-label="Filters" className="souq-card flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5">
+            <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+              <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+              <input type="search" value={query} onChange={(e) => setquery(e.target.value)} maxLength={120} aria-label="Search payments" placeholder="Search party, order or reference" className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0" />
+            </label>
+            <select aria-label="Type filter" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={`${FILTER_SELECT} flex-[0_0_170px]`}>
+              <option value="all">All types</option>
+              <option value="received">Received</option>
+              <option value="paid">Paid out</option>
+            </select>
+            <select aria-label="Method filter" value={methodFilter} onChange={(e) => setMethodFilter(e.target.value)} className={`${FILTER_SELECT} flex-[0_0_170px]`}>
+              <option value="all">All methods</option>
+              <option value="cash">Cash</option>
+              <option value="banktransfer">Bank transfer</option>
+              <option value="cheque">Cheque</option>
+              <option value="card">Card</option>
+              <option value="other">Other</option>
+            </select>
+          </section>
+
+          <section aria-label="Payments" className="souq-card !px-0 !pb-0">
+            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
               <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Payment Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search products by name, code, company, or category.
+                <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All payments</h2>
+                <p className="mt-[3px] text-[12.5px] text-souq-muted">
+                  {pagination.totalItems || 0} payments ·{" "}
+                  <button type="button" onClick={() => setPaymentDateSort((prev) => (prev === "asc" ? "desc" : "asc"))} className="font-medium text-souq-blue-ink hover:underline">
+                    {paymentDateSort === "asc" ? "oldest first" : "newest first"}
+                  </button>
                 </p>
               </div>
+              <button type="button" onClick={openForm} className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink">
+                <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+                Add payment
+              </button>
             </div>
 
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {filteredPayments.length} records shown
+            {payments.length === 0 ? (
+              <div className="border-t border-souq-divider p-10 text-center">
+                <NoData title="No Payments" description="Add a payment to see it listed here." />
+              </div>
+            ) : typedPayments.length === 0 ? (
+              <div className="border-t border-souq-divider p-10 text-center">
+                <NoData title="No Matching Payments" description="Try searching by party, invoice, reference or amount." />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <div className="min-w-[900px]">
+                  <div className={`${PAYMENT_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                    <span>Date</span>
+                    <span>Type</span>
+                    <span>Party</span>
+                    <span>Against</span>
+                    <span>Method</span>
+                    <span>Reference</span>
+                    <span>Amount</span>
+                  </div>
+                  {typedPayments.map((payment) => {
+                    const isReceived = normalizeString(payment.type) === "received";
+                    return (
+                      <div key={getId(payment)} className={`${PAYMENT_GRID} items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover`}>
+                        <span className="text-souq-ink-soft">{formatDateLabel(payment.paidAt || payment.createdAt)}</span>
+                        <span>
+                          <span className={`souq-pill ${isReceived ? "souq-pill-green" : "souq-pill-orange"}`}>{isReceived ? "Received" : "Paid out"}</span>
+                        </span>
+                        <span className="truncate font-semibold">{partyName(payment)}</span>
+                        <span>{againstOf(payment) ? <span className="souq-code">{againstOf(payment)}</span> : <span className="text-souq-muted">—</span>}</span>
+                        <span className="text-souq-ink-soft">{methodLabel(payment.method)}</span>
+                        <span className="truncate text-souq-ink-soft">{refOf(payment) || "—"}</span>
+                        <span className="font-semibold tabular-nums">Rs {Number(payment.amount || 0).toLocaleString()}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+              <span className="text-[12.5px] text-souq-muted">
+                {pagination.totalItems > 0
+                  ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} payments`
+                  : "No payments yet"}
+              </span>
+              <TablePagination currentPage={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={setCurrentPage} />
             </div>
+          </section>
+        </>
+      ) : (
+        <section aria-label="Pay and receive" className="souq-card !px-0 !pb-0">
+          <div className="mb-3.5 px-[22px]">
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">Pay &amp; receive</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">
+              {openCount} invoices with money still due · Rs {toReceive.toLocaleString()} to receive · Rs {toPay.toLocaleString()} to pay
+            </p>
           </div>
-        </div>
-
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-            <Inputfield
-              type="text"
-              value={query}
-              onChange={(e) => setquery(e.target.value)}
-              placeholder="Search by category, amount or party..."
-              maxLength={120}
-              className="w-full"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <Button
-              onClick={() => {
-                openForm();
-              }}
-              variant="primary"
-            >
-              <IoMdAdd size={18} />
-              Add Payment
-            </Button>
-          </div>
-        </div>
-      </div>
+          {openInvoices.length === 0 ? (
+            <div className="border-t border-souq-divider p-10 text-center">
+              <NoData title="All settled" description="No invoice has an amount waiting to be paid or received." />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <div className="min-w-[820px]">
+                <div className={`${OPEN_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                  <span>Invoice</span>
+                  <span>Party</span>
+                  <span>Type</span>
+                  <span>Due date</span>
+                  <span>Due</span>
+                  <span className="sr-only">Action</span>
+                </div>
+                {openInvoices.map((inv) => {
+                  const purchase = isPurchaseInvoice(inv);
+                  return (
+                    <div key={inv.id} className={`${OPEN_GRID} items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover`}>
+                      <span><span className="souq-code">{inv.invoiceNumber}</span></span>
+                      <span className="truncate font-semibold">{invoiceParty(inv)}</span>
+                      <span><span className={`souq-pill ${purchase ? "souq-pill-orange" : "souq-pill-green"}`}>{purchase ? "To pay" : "To receive"}</span></span>
+                      <span className="text-souq-ink-soft">{inv.dueDate ? formatDateLabel(inv.dueDate) : "—"}</span>
+                      <span className="font-semibold tabular-nums">Rs {Number(inv.dueAmount || 0).toLocaleString()}</span>
+                      <span>
+                        <button type="button" onClick={() => startPaymentFor(inv)} className="min-h-[40px] rounded-xl border border-souq-line bg-white px-4 text-[13px] font-semibold text-souq-ink hover:bg-souq-control">
+                          {purchase ? "Pay" : "Receive"}
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <DrawerPanel
         open={isFormVisible}
-        title="Make Payment"
+        title={isReceive ? "Receive payment" : "Pay vendor"}
+        subtitle={isReceive ? "Record money received from a customer" : "Record money paid to a vendor"}
         onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[420px]"
+        showMinimize={false}
+        bodyClassName="flex flex-col"
       >
-        <div className="p-6">
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
             <div>
-              <label className="text-sm font-medium">Type</label>
-              <SelectDropdown
+              <label htmlFor="pay-type" className={FORM_LABEL}>Payment type <span className="text-[#EE4445]">*</span></label>
+              <select
+                id="pay-type"
+                className={FORM_FIELD}
                 value={type}
                 onChange={(e) => {
-                  const value = e?.target?.value ?? e ?? "";
-                  setType(value);
-                  validateField("type", value, (current) =>
-                    validateTextInput(current, "Type", {
-                      required: true,
-                      maxLength: 20,
-                    }),
-                  );
+                  setType(e.target.value);
+                  setInvoiceId("");
                 }}
-                placeholder="Select Payment Type"
               >
-                <option value="received">Receive</option>
-                <option value="paid">Pay</option>
-              </SelectDropdown>
-              {errors.type && (
-                <p className="mt-1 text-sm text-red-500">{errors.type}</p>
-              )}
+                <option value="received">Received from a customer</option>
+                <option value="paid">Paid to a vendor</option>
+              </select>
             </div>
 
             <div>
-              <label className="text-sm font-medium">Method</label>
-              <SelectDropdown
-                value={method}
-                onChange={(e) => {
-                  const value = e?.target?.value ?? e ?? "";
-                  setMethod(value);
-                  validateField("method", value, (current) =>
-                    validateTextInput(current, "Method", {
-                      required: true,
-                      maxLength: 40,
-                    }),
-                  );
-                }}
-                placeholder="Select Method"
-              >
-                <option value="cash">Cash</option>
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="card">Card</option>
-                <option value="upi">UPI</option>
-                <option value="paypal">PayPal</option>
-                <option value="other">Other</option>
-              </SelectDropdown>
-              {errors.method && (
-                <p className="mt-1 text-sm text-red-500">{errors.method}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="text-sm font-medium">Date</label>
-              <Inputfield
-                type="date"
-                value={paidAt}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPaidAt(value);
-                  validateField("paidAt", value, (current) =>
-                    validateDateInput(current, "Payment date"),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("paidAt", e.target.value, (current) =>
-                    validateDateInput(current, "Payment date"),
-                  )
-                }
-              />
-              {errors.paidAt && (
-                <p className="mt-1 text-sm text-red-500">{errors.paidAt}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="text-sm font-medium">Amount</label>
-              <Inputfield
-                type="number"
-                value={amount}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setAmount(value);
-                  validateField("amount", value, (current) =>
-                    validateNumberInput(current, "Amount", {
-                      min: 0.01,
-                      allowZero: false,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("amount", e.target.value, (current) =>
-                    validateNumberInput(current, "Amount", {
-                      min: 0.01,
-                      allowZero: false,
-                    }),
-                  )
-                }
-                required
-                min="0"
-                step="0.01"
-              />
-              {errors.amount && (
-                <p className="mt-1 text-sm text-red-500">{errors.amount}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="text-sm font-medium">Description</label>
-              <Inputfield
-                type="text"
-                value={description}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setDescription(value);
-                  validateField("description", value, (current) =>
-                    validateTextInput(current, "Description", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("description", e.target.value, (current) =>
-                    validateTextInput(current, "Description", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  )
-                }
-                placeholder="Enter payment description"
-                maxLength={200}
-              />
-              {errors.description && (
-                <p className="mt-1 text-sm text-red-500">
-                  {errors.description}
+              <label htmlFor="pay-invoice" className={FORM_LABEL}>{isReceive ? "Sale invoice" : "Purchase invoice"} <span className="text-[#EE4445]">*</span></label>
+              <select id="pay-invoice" className={FORM_FIELD} value={invoiceId} onChange={(e) => pickInvoice(e.target.value)}>
+                <option value="">On account (no invoice)</option>
+                {invoicesForType.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    {inv.invoiceNumber} — {invoiceParty(inv)} — due Rs {Number(inv.dueAmount || 0).toLocaleString()}
+                  </option>
+                ))}
+              </select>
+              {chosenInvoice && (
+                <p className="mt-1.5 text-[12px] text-souq-muted">
+                  {invoiceParty(chosenInvoice)} · Rs {Number(chosenInvoice.dueAmount || 0).toLocaleString()} still due
                 </p>
               )}
             </div>
 
-            {partyType === "customer" ? (
-              <>
-                <div className="relative">
-                  <label className="text-sm font-medium">Customer</label>
-                  <Inputfield
-                    type="text"
-                    value={customerQuery}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setCustomerQuery(value);
-                      setCustomerId("");
-                      setShowCustomerOptions(true);
-                      validateField("customerQuery", value, (current) =>
-                        validateTextInput(current, "Customer", {
-                          required: true,
-                          minLength: 2,
-                          maxLength: 120,
-                        }),
-                      );
-                    }}
-                    onBlur={(e) => {
-                      validateField(
-                        "customerQuery",
-                        e.target.value,
-                        (current) =>
-                          validateTextInput(current, "Customer", {
-                            required: true,
-                            minLength: 2,
-                            maxLength: 120,
-                          }),
-                      );
-                      setTimeout(() => {
-                        setShowCustomerOptions(false);
-                        setCustomerActiveIndex(-1);
-                      }, 150);
-                    }}
-                    maxLength={120}
-                    onFocus={() => {
-                      setShowCustomerOptions(true);
-                      setCustomerActiveIndex(0);
-                    }}
-                    onKeyDownCapture={onCustomerKeyDown}
-                    placeholder="Search customer..."
-                  />
-                  {errors.customerQuery && (
-                    <p className="mt-1 text-sm text-red-500">
-                      {errors.customerQuery}
-                    </p>
-                  )}
-                  {showCustomerOptions && filteredCustomers.length > 0 && (
-                    <div className="absolute z-50 mt-1 w-full max-h-56 overflow-auto rounded-lg border bg-white shadow">
-                      {filteredCustomers.map((customer) => (
-                        <Button
-                          key={getId(customer)}
-                          type="button"
-                          className={`w-full text-left px-3 py-2 text-sm !text-black !border-0 !shadow-none !rounded-none !bg-white ${
-                            customerActiveIndex ===
-                            filteredCustomers.findIndex(
-                              (item) => getId(item) === getId(customer),
-                            )
-                              ? "!bg-slate-100"
-                              : ""
-                          }`}
-                          variant="ghost"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => selectCustomer(customer)}
-                        >
-                          {customer.name}
-                          {customer.customerCode
-                            ? ` (${customer.customerCode})`
-                            : ""}
-                        </Button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
+            {onAccount && partyType === "customer" && (
               <div className="relative">
-                <label className="text-sm font-medium">Vendor</label>
-                <Inputfield
+                <label htmlFor="pay-customer" className={FORM_LABEL}>Customer <span className="text-[#EE4445]">*</span></label>
+                <input
+                  id="pay-customer"
                   type="text"
+                  autoComplete="off"
+                  className={FORM_FIELD}
+                  maxLength={120}
+                  placeholder="Search customer..."
+                  value={customerQuery}
+                  onChange={(e) => {
+                    setCustomerQuery(e.target.value);
+                    setCustomerId("");
+                    setShowCustomerOptions(true);
+                  }}
+                  onBlur={() =>
+                    setTimeout(() => {
+                      setShowCustomerOptions(false);
+                      setCustomerActiveIndex(-1);
+                    }, 150)
+                  }
+                  onFocus={() => {
+                    setShowCustomerOptions(true);
+                    setCustomerActiveIndex(0);
+                  }}
+                  onKeyDownCapture={onCustomerKeyDown}
+                />
+                {showCustomerOptions && filteredCustomers.length > 0 &&
+                  optionList(filteredCustomers, (c) => `${c.name}${c.customerCode ? ` (${c.customerCode})` : ""}`, selectCustomer, customerActiveIndex)}
+              </div>
+            )}
+            {onAccount && partyType === "vendor" && (
+              <div className="relative">
+                <label htmlFor="pay-vendor" className={FORM_LABEL}>Vendor <span className="text-[#EE4445]">*</span></label>
+                <input
+                  id="pay-vendor"
+                  type="text"
+                  autoComplete="off"
+                  className={FORM_FIELD}
+                  maxLength={120}
+                  placeholder="Search vendor..."
                   value={vendorQuery}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setVendorQuery(value);
+                    setVendorQuery(e.target.value);
                     setVendorId("");
                     setShowVendorOptions(true);
-                    validateField("vendorQuery", value, (current) =>
-                      validateTextInput(current, "Vendor", {
-                        required: true,
-                        minLength: 2,
-                        maxLength: 120,
-                      }),
-                    );
                   }}
-                  onBlur={(e) => {
-                    validateField("vendorQuery", e.target.value, (current) =>
-                      validateTextInput(current, "Vendor", {
-                        required: true,
-                        minLength: 2,
-                        maxLength: 120,
-                      }),
-                    );
+                  onBlur={() =>
                     setTimeout(() => {
                       setShowVendorOptions(false);
                       setVendorActiveIndex(-1);
-                    }, 150);
-                  }}
-                  maxLength={120}
+                    }, 150)
+                  }
                   onFocus={() => {
                     setShowVendorOptions(true);
                     setVendorActiveIndex(0);
                   }}
                   onKeyDownCapture={onVendorKeyDown}
-                  placeholder="Search vendor..."
                 />
-                {errors.vendorQuery && (
-                  <p className="mt-1 text-sm text-red-500">
-                    {errors.vendorQuery}
-                  </p>
-                )}
-                {showVendorOptions && filteredVendors.length > 0 && (
-                  <div className="absolute z-50 mt-1 w-full max-h-56 overflow-auto rounded-lg border bg-white shadow">
-                    {filteredVendors.map((vendor) => (
-                      <Button
-                        key={getId(vendor)}
-                        type="button"
-                        className={`w-full text-left px-3 py-2 text-sm !text-black !border-0 !shadow-none !rounded-none !bg-white ${
-                          vendorActiveIndex ===
-                          filteredVendors.findIndex(
-                            (item) => getId(item) === getId(vendor),
-                          )
-                            ? "!bg-slate-100"
-                            : ""
-                        }`}
-                        variant="ghost"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => selectVendor(vendor)}
-                      >
-                        {vendor.name}
-                        {vendor.vendorCode ? ` (${vendor.vendorCode})` : ""}
-                      </Button>
-                    ))}
-                  </div>
-                )}
+                {showVendorOptions && filteredVendors.length > 0 &&
+                  optionList(filteredVendors, (v) => `${v.name}${v.vendorCode ? ` (${v.vendorCode})` : ""}`, selectVendor, vendorActiveIndex)}
               </div>
             )}
 
-            <div className="md:col-span-2">
-              <Button
-                type="submit"
-                loading={isSubmitting}
-                loadingText="Saving..."
-                variant="primary"
-                className="w-full"
-              >
-                Save Payment
-              </Button>
-            </div>
-          </form>
-        </div>
-      </DrawerPanel>
-
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          {payments.length === 0 ? (
-            <NoData
-              title="No Payments"
-              description="Record a payment to see it listed here."
-            />
-          ) : filteredPayments.length === 0 ? (
-            <NoData
-              title="No Matching Payments"
-              description="Try searching by amount, party, type, method, or date."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1245px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-              >
-                <div className="flex gap-2">
-                  <table className="w-full text-sm border-collapse">
-                    <thead className="bg-slate-50 border-b">
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold">
-                          <DateSortHeader
-                            label="Date"
-                            direction={paymentDateSort}
-                            onToggle={() =>
-                              setPaymentDateSort((prev) =>
-                                prev === "asc" ? "desc" : "asc",
-                              )
-                            }
-                          />
-                        </th>
-                        <th className="px-5 py-4 font-semibold">Type</th>
-                        <th className="px-5 py-4 font-semibold">Amount</th>
-                        <th className="px-5 py-4 font-semibold">Description</th>
-                        <th className="px-5 py-4 font-semibold">Party</th>
-                        <th className="px-5 py-4 font-semibold">Method</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredPayments.map((payment) => (
-                        <tr
-                          key={getId(payment)}
-                          className={` ${getRowStyle(payment.type)}`}
-                        >
-                          <td className="px-5 py-4">
-                            {formatDateLabel(
-                              payment.paidAt || payment.createdAt,
-                            )}
-                          </td>
-                          <td className="px-5 py-4 capitalize">
-                            {payment.type}
-                          </td>
-                          <td className="px-5 py-4">
-                            Rs{Number(payment.amount).toLocaleString()}
-                          </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            {payment.description || payment.notes || "-"}
-                          </td>
-                          <td className="px-5 py-4">
-                            {payment.partyType === "vendor"
-                              ? payment.vendor?.name || "Vendor"
-                              : payment.customerId?.name ||
-                                payment.customer?.name ||
-                                "Customer"}
-                          </td>
-                          <td className="px-5 py-4 capitalize">
-                            {payment.method}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="pay-amount" className={FORM_LABEL}>Amount (Rs) <span className="text-[#EE4445]">*</span></label>
+                <input
+                  id="pay-amount"
+                  type="number"
+                  required
+                  min="0"
+                  step="0.01"
+                  className={FORM_FIELD}
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    validateField("amount", e.target.value, (v) => validateNumberInput(v, "Amount", { min: 0.01, allowZero: false }));
+                  }}
+                />
+                {errors.amount && <p className="souq-field-error">{errors.amount}</p>}
+              </div>
+              <div>
+                <label htmlFor="pay-date" className={FORM_LABEL}>Date <span className="text-[#EE4445]">*</span></label>
+                <input
+                  id="pay-date"
+                  type="date"
+                  className={FORM_FIELD}
+                  value={paidAt}
+                  onChange={(e) => {
+                    setPaidAt(e.target.value);
+                    validateField("paidAt", e.target.value, (v) => validateDateInput(v, "Payment date"));
+                  }}
+                />
+                {errors.paidAt && <p className="souq-field-error">{errors.paidAt}</p>}
+              </div>
+              <div>
+                <label htmlFor="pay-method" className={FORM_LABEL}>Method <span className="text-[#EE4445]">*</span></label>
+                <select id="pay-method" className={FORM_FIELD} value={method} onChange={(e) => setMethod(e.target.value)}>
+                  <option value="cash">Cash</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="card">Card</option>
+                  <option value="upi">UPI</option>
+                  <option value="paypal">PayPal</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label htmlFor="pay-desc" className={FORM_LABEL}>Reference <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <input
+                  id="pay-desc"
+                  type="text"
+                  className={FORM_FIELD}
+                  maxLength={100}
+                  placeholder={isBank ? "Transfer reference" : "Receipt / transfer no."}
+                  value={description}
+                  onChange={(e) => {
+                    setDescription(e.target.value);
+                    validateField("description", e.target.value, (v) => validateTextInput(v, "Description", { required: false, maxLength: 200, allowEmpty: true }));
+                  }}
+                />
+                {errors.description && <p className="souq-field-error">{errors.description}</p>}
               </div>
             </div>
-          )}
-        </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
-      />
+          </div>
+          <div className="flex gap-3 border-t border-souq-divider px-6 py-4">
+            <button type="button" onClick={closeForm} className="min-h-[48px] flex-1 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">Cancel</button>
+            <Button type="submit" loading={isSubmitting} loadingText="Saving..." variant="primary" size="lg" className="flex-1">
+              Save payment
+            </Button>
+          </div>
+        </form>
+      </DrawerPanel>
     </div>
   );
 }

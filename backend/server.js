@@ -25,6 +25,8 @@ const dashboardRouter = require("./Routers/dashboardRouter.js");
 const warehouseRouter = require("./Routers/warehouseRouter.js");
 const receivingRouter = require("./Routers/receivingRouter.js");
 const fulfillmentRouter = require("./Routers/fulfillmentRouter.js");
+const transferRouter = require("./Routers/transferRouter.js");
+const offlineRouter = require("./Routers/offlineRouter.js");
 const startSubscriptionCron = require("./cron/subscriptionCron.js");
 const startDailyBusinessInsightsCron = require("./cron/dailyBusinessInsights.js");
 
@@ -89,6 +91,7 @@ app.get("/", (req, res) => {
   res.send("API is running 🚀");
 });
 app.use("/api/auth", authrouter);
+app.use("/api/offline", offlineRouter);
 app.use("/api/product", productrouter);
 app.use("/api/order", orderrouter);
 app.use("/api/category", categoryrouter);
@@ -107,6 +110,7 @@ app.use("/api/dashboard", dashboardRouter);
 app.use("/api/warehouse", warehouseRouter);
 app.use("/api/receiving", receivingRouter);
 app.use("/api/fulfillment", fulfillmentRouter);
+app.use("/api/transfer", transferRouter);
 
 server.listen(PORT, () => {
   console.log(`The server is running at port ${PORT}`);

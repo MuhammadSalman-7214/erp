@@ -104,7 +104,7 @@ const SelectDropdown = forwardRef(function SelectDropdown(
       {error ? (
         <p
           id={`${selectId}-helptext`}
-          className={joinClasses("mt-1 text-sm text-red-500", errorClassName)}
+          className={joinClasses("souq-field-error", errorClassName)}
         >
           {error}
         </p>

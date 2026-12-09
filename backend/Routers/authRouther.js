@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const offlineIdempotency = require("../middleware/offlineIdempotency");
 const {
   authSignupBody,
   authLoginBody,
@@ -107,12 +108,14 @@ router.put(
   "/updateProfile",
   authmiddleware,
   validateRequest({ body: profileBody }),
+  offlineIdempotency,
   updateProfile,
 );
 router.put(
   "/company-info",
   authmiddleware,
   validateRequest({ body: companyInfoBody }),
+  offlineIdempotency,
   updateCompanyInfo,
 );
 

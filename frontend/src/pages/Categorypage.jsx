@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
-import { IoMdAdd, IoMdSearch } from "react-icons/io";
-import FormattedTime from "../lib/FormattedTime";
-import { MdDelete, MdEdit } from "react-icons/md";
+import { PackageX, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import ConfirmModal from "../Components/ConfirmModal";
 import { useDispatch, useSelector } from "react-redux";
 import {
   gettingallCategory,
@@ -12,12 +12,16 @@ import {
 } from "../features/categorySlice";
 import toast from "react-hot-toast";
 import NoData from "../Components/NoData";
-import DrawerPanel from "../Components/DrawerPanel";
-import DateSortHeader from "../Components/DateSortHeader";
 import { sortByDateValue } from "../lib/dateFormat";
 import { validateTextInput } from "../lib/formValidation";
-import { Button, ConfirmDialog, Inputfield, Tooltip } from "../UI";
+import { Button } from "../UI";
 import TablePagination from "../UI/TablePagination";
+import DrawerPanel from "../Components/DrawerPanel";
+
+const CATEGORY_GRID = "grid grid-cols-[20px_minmax(160px,1.6fr)_120px_minmax(140px,1fr)_44px] gap-3 px-[22px]";
+
+const categoryNameRule = (value) =>
+  validateTextInput(value, "Category name", { required: true, minLength: 2, maxLength: 80 });
 
 function Categorypage() {
   const { getallCategory, searchdata, pagination } = useSelector(
@@ -29,12 +33,11 @@ function Categorypage() {
   const [name, setname] = useState("");
   const [errors, setErrors] = useState({});
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
 
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [currentPage, setCurrentPage] = useState(1);
 
   useEffect(() => {
@@ -97,8 +100,8 @@ function Categorypage() {
       setIsSubmitting(true);
       dispatch(UpdateCategory({ id: selectedProduct.id, data: CategoryData }))
         .unwrap()
-        .then(() => {
-          toast.success("Category updated successfully");
+        .then((result) => {
+          toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Category updated successfully");
           closeForm();
         })
         .catch((err) => {
@@ -109,8 +112,8 @@ function Categorypage() {
       setIsSubmitting(true);
       dispatch(CreateCategory(CategoryData))
         .unwrap()
-        .then(() => {
-          toast.success("Category added successfully");
+        .then((result) => {
+          toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Category added successfully");
           closeForm();
         })
         .catch((err) => {
@@ -129,13 +132,11 @@ function Categorypage() {
     setSelectedProduct(category);
     setname(category?.name || "");
     setErrors({});
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
 
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
     setSelectedProduct(null);
     resetForm();
   };
@@ -161,264 +162,158 @@ function Categorypage() {
   );
 
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Category Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search category by name.
-                </p>
-              </div>
-            </div>
-
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {sortedCategory.length} records shown
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-            <Inputfield
-              type="text"
+    <div className="min-h-[92vh] bg-souq-page p-4 sm:p-5">
+        <section aria-label="Filters" className="souq-card mb-[15px] flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5">
+          <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+            <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+            <input
+              type="search"
               value={query}
               onChange={(e) => setquery(e.target.value)}
               maxLength={120}
-              placeholder="Search by name..."
+              aria-label="Search categories"
+              placeholder="Search categories"
+              className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
             />
-          </div>
+          </label>
+        </section>
 
-          <div className="flex items-end">
-            <Button
-              onClick={() => {
-                openForm();
-              }}
-              variant="primary"
-            >
-              <IoMdAdd size={18} />
-              Create Category
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* OVERLAY */}
-      <DrawerPanel
-        open={isFormVisible}
-        title={selectedProduct ? "Edit Category" : "Create Category"}
-        onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[420px]"
-      >
-        <div className="p-6">
-          <form onSubmit={submitCategory} className="space-y-4">
+        <section aria-label="Categories" className="souq-card !px-0 !pb-0">
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
             <div>
-              <label className="text-sm font-medium text-slate-700">
-                Category Name
-              </label>
-              <Inputfield
-                value={name}
-                placeholder="Enter category name"
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setname(value);
-                  validateField("name", value, (current) =>
-                    validateTextInput(current, "Category name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 80,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("name", e.target.value, (current) =>
-                    validateTextInput(current, "Category name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 80,
-                    }),
-                  )
-                }
-                type="text"
-                maxLength={80}
-                className="mt-1"
-                required
-              />
-              {errors.name && (
-                <p className="text-red-500 text-sm mt-1">{errors.name}</p>
-              )}
+              <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All categories</h2>
+              <p className="mt-[3px] text-[12.5px] text-souq-muted">
+                {pagination.totalItems || sortedCategory.length} categories · products are grouped by category ·{" "}
+                <button
+                  type="button"
+                  onClick={() => setCreatedAtSort((prev) => (prev === "asc" ? "desc" : "asc"))}
+                  className="font-semibold text-souq-blue-ink hover:underline"
+                  aria-label="Toggle date order"
+                >
+                  {createdAtSort === "asc" ? "oldest first" : "newest first"}
+                </button>
+              </p>
             </div>
-
-            <Button
-              type="submit"
-              loading={isSubmitting}
-              loadingText={selectedProduct ? "Updating..." : "Creating..."}
-              variant="primary"
-              className="w-full"
+            <button
+              type="button"
+              onClick={() => openForm()}
+              className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
             >
-              {selectedProduct ? "Update Category" : "Create Category"}
-            </Button>
-          </form>
-        </div>
-      </DrawerPanel>
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+              Create category
+            </button>
+          </div>
 
-      {/* CATEGORY TABLE */}
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
           {Array.isArray(displayCategory) && displayCategory.length > 0 ? (
             <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1246px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-              >
-                <div className="flex gap-2">
-                  <table className="w-full text-sm border-collapse">
-                    <thead>
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold">#</th>
-                        <th className="px-5 py-4 font-semibold">Name</th>
-                        <th className="px-5 py-4 font-semibold">
-                          Total Products
-                        </th>
-                        <th className="px-5 py-4 font-semibold">
-                          <DateSortHeader
-                            label="Created At"
-                            direction={createdAtSort}
-                            onToggle={() =>
-                              setCreatedAtSort((prev) =>
-                                prev === "asc" ? "desc" : "asc",
-                              )
-                            }
-                          />
-                        </th>
-
-                        <th
-                          className="px-5 py-4 font-semibold text-center sticky right-0 bg-slate-50 z-20"
-                          style={{
-                            boxShadow: "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                          }}
-                        >
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortedCategory.map((Category, index) => (
-                        <tr
-                          key={Category.id}
-                          className="group border-b border-slate-100 bg-white transition-colors duration-150 hover:bg-blue-50/30"
-                        >
-                          <td className="px-5 py-4 text-slate-500">
-                            {(currentPage - 1) * PAGE_SIZE + index + 1}
-                          </td>
-                          <td className="px-5 py-4 font-semibold text-slate-800">
-                            {Category.name}
-                          </td>
-                          <td className="px-5 py-4 text-slate-700">
-                            {Category.productCount ?? 0}
-                          </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            <FormattedTime timestamp={Category.createdAt} />
-                          </td>
-                          <td
-                            className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                            style={{
-                              boxShadow:
-                                "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                            }}
-                          >
-                            <div className="flex justify-center">
-                              <div className="flex items-center justify-center gap-2 overflow-hidden">
-                                <Tooltip content="Edit Category">
-                                  <Button
-                                    type="button"
-                                    onClick={() => {
-                                      openForm(Category);
-                                    }}
-                                    className="metal-btn"
-                                    title="Edit"
-                                    variant="info"
-                                  >
-                                    <MdEdit size={18} />
-                                  </Button>
-                                </Tooltip>
-                                <ConfirmDialog
-                                  title={
-                                    <div className="flex flex-col gap-1 max-w-xs">
-                                      <span className="font-semibold text-red-600 text-sm">
-                                        Confirm Category Deletion
-                                      </span>
-                                      <span className="text-xs text-gray-600 leading-snug">
-                                        This action will permanently remove this
-                                        category. Products linked to this
-                                        category may be affected. This operation
-                                        cannot be undone.
-                                      </span>
-                                    </div>
-                                  }
-                                  okText="Delete"
-                                  cancelText="Cancel"
-                                  okButtonProps={{
-                                    danger: true,
-                                    className:
-                                      "font-semibold bg-red-50 hover:bg-red-100 border border-red-100",
-                                  }}
-                                  cancelButtonProps={{
-                                    className: "font-medium",
-                                  }}
-                                  placement="topRight"
-                                  onConfirm={() => handleremove(Category.id)}
-                                >
-                                  <Tooltip content="Delete Category">
-                                    <Button
-                                      type="button"
-                                      className="metal-btn"
-                                      variant="danger"
-                                      title="Delete Category"
-                                    >
-                                      <MdDelete size={18} />
-                                    </Button>
-                                  </Tooltip>
-                                </ConfirmDialog>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <div className="min-w-[640px]">
+                <div className={`${CATEGORY_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                  <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                  <span>Category</span>
+                  <span className="text-right">Products</span>
+                  <span className="text-right">Stock quantity</span>
+                  <span className="sr-only">Actions</span>
                 </div>
+                {sortedCategory.map((category) => {
+                  const stock = category.stockQuantity;
+                  return (
+                    <div key={category.id} className={`${CATEGORY_GRID} items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover`}>
+                      <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
+                      <span className="min-w-0 truncate font-semibold">{category.name}</span>
+                      <span className="text-right tabular-nums">{category.productCount ?? 0}</span>
+                      <span className="flex justify-end">
+                        {stock === undefined ? (
+                          <span className="text-souq-muted">—</span>
+                        ) : stock <= 0 ? (
+                          <span className="souq-pill souq-pill-red"><PackageX aria-hidden="true" />Out of stock</span>
+                        ) : (
+                          <span className="tabular-nums">{stock.toLocaleString()}</span>
+                        )}
+                      </span>
+                      <RowActionsMenu
+                        label={`Actions for ${category.name}`}
+                        items={[
+                          { label: "Edit category", icon: Pencil, onClick: () => openForm(category) },
+                          { label: "Delete category", icon: Trash2, danger: true, onClick: () => setDeleteTarget(category) },
+                        ]}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ) : (
-            <div className="p-10">
-              <NoData
-                title="No Categories Found"
-                description="Try adjusting filters or add a new category to get started."
-              />
+            <div className="border-t border-souq-divider p-10">
+              <NoData title="No Categories Found" description="Try adjusting filters or add a new category to get started." />
             </div>
           )}
-        </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+            <span className="text-[12.5px] text-souq-muted">
+              {pagination.totalItems > 0
+                ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} categories`
+                : "No categories yet"}
+            </span>
+            <TablePagination
+              currentPage={pagination.page}
+              totalPages={pagination.totalPages}
+              totalItems={pagination.totalItems}
+              pageSize={pagination.pageSize}
+              onPageChange={setCurrentPage}
+            />
+          </div>
+        </section>
+      <DrawerPanel
+        open={isFormVisible}
+        title={selectedProduct ? "Edit category" : "Create category"}
+        onClose={closeForm}
+        showMinimize={false}
+        bodyClassName="flex flex-col"
+      >
+        <form onSubmit={submitCategory} className="flex min-h-0 flex-1 flex-col" noValidate>
+          <div className="flex-1 overflow-y-auto p-6">
+            <label htmlFor="cat-name" className="mb-1.5 block text-[13px] font-medium text-souq-ink">
+              Category name <span className="text-[#EE4445]">*</span>
+            </label>
+            <input
+              id="cat-name"
+              type="text"
+              autoFocus
+              value={name}
+              placeholder="e.g. Electronics"
+              onChange={(e) => {
+                const value = e.target.value;
+                setname(value);
+                validateField("name", value, categoryNameRule);
+              }}
+              onBlur={(e) => validateField("name", e.target.value, categoryNameRule)}
+              maxLength={80}
+              className="min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]"
+            />
+            {errors.name && <p className="souq-field-error">{errors.name}</p>}
+          </div>
+          <div className="flex gap-3 border-t border-souq-divider p-4">
+            <button type="button" onClick={closeForm} className="min-h-[48px] flex-1 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">
+              Cancel
+            </button>
+            <Button type="submit" loading={isSubmitting} loadingText={selectedProduct ? "Updating..." : "Creating..."} variant="primary" size="lg" className="flex-1">
+              {selectedProduct ? "Save changes" : "Create category"}
+            </Button>
+          </div>
+        </form>
+      </DrawerPanel>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this category?"
+        description={`This permanently removes “${deleteTarget?.name}”. Products linked to this category may be affected. This can't be undone.`}
+        confirmText="Delete category"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          handleremove(target.id);
+        }}
       />
     </div>
   );

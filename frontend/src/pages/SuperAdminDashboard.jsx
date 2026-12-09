@@ -560,7 +560,7 @@ function SuperAdminDashboard() {
                   inputMode="decimal"
                 />
                 {errors.amount && (
-                  <p className="mt-1 text-sm text-red-500">{errors.amount}</p>
+                  <p className="souq-field-error">{errors.amount}</p>
                 )}
               </div>
 

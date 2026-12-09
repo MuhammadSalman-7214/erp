@@ -10,7 +10,7 @@ import {
   verifyOtp,
 } from "../features/authSlice";
 import toast from "react-hot-toast";
-import { IoEyeOffOutline, IoEyeOutline } from "react-icons/io5";
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail } from "lucide-react";
 import {
   hasUnsafeInput,
   validateEmailInput,
@@ -203,219 +203,235 @@ function LoginPage() {
     await handleLogin(data);
   };
 
+  const fieldBase =
+    "flex min-h-[48px] items-center gap-2.5 rounded-xl border bg-white px-3.5 transition focus-within:border-souq-teal focus-within:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]";
+  const inputBase =
+    "min-w-0 flex-1 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted !normal-case";
+
   return (
-    <div className="min-h-screen flex bg-teal-900">
-      <div className="fixed bottom-0 right-0 z-10">
-        <a
-          href="https://devsouq.com/"
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center justify-center rounded-tl-md border border-teal-200 bg-teal-100 px-4 py-1 text-[11px] font-medium text-teal-700 transition hover:bg-teal-100 hover:text-teal-800"
+    <div className="min-h-dvh bg-souq-page p-3 sm:p-5">
+      <div className="mx-auto flex min-h-[calc(100dvh-24px)] max-w-[1440px] overflow-hidden rounded-[28px] border border-souq-line bg-white sm:min-h-[calc(100dvh-40px)]">
+        {/* LEFT: brand panel */}
+        <section
+          aria-hidden="true"
+          className="relative hidden flex-1 basis-1/2 flex-col items-center justify-center gap-9 overflow-hidden p-11 lg:flex"
+          style={{
+            background:
+              "radial-gradient(90% 60% at 10% 0%, rgba(2,199,176,.30), rgba(2,199,176,0) 70%), radial-gradient(90% 70% at 100% 100%, rgba(25,152,253,.30), rgba(25,152,253,0) 70%), #F3FBFB",
+          }}
         >
-          Powered by DevSouq Technologies
-        </a>
-      </div>
-      {/* LEFT SIDE – Professional Info Panel with Dark Teal BG */}
-      <div className="hidden sm:flex w-1/2 bg-teal-900 px-12 py-16 items-center mx-auto justify-center">
-        <div className="max-w-md space-y-8">
-          <div>
-            <h2 className="text-3xl font-bold text-white mb-3 text-center">
-              Welcome back to InventorySouq
-            </h2>
-            <p className="text-teal-100 leading-relaxed text-center">
-              A secure and reliable ERP platform designed to simplify inventory,
-              sales, and business operations.
+          <div className="relative text-center">
+            <div className="text-[44px] font-bold leading-[1.1] tracking-[-0.02em] text-souq-ink">
+              Streamline
+            </div>
+            <div className="bg-souq-primary bg-clip-text text-[44px] font-bold leading-[1.15] tracking-[-0.02em] text-transparent">
+              Your Inventory.
+            </div>
+            <p className="mx-auto mt-3.5 max-w-[400px] text-sm leading-[21px] text-souq-muted">
+              Purchase, receive, store, sell and dispatch in one simple system.
+              Always know what you have and what you owe.
             </p>
           </div>
 
-          {/* Feature List – Cards untouched */}
-          <div className="space-y-5">
-            <div className="flex gap-4 items-start bg-teal-100 border border-slate-200 rounded-xl p-5 shadow-sm">
-              <div className="p-3 rounded-lg bg-teal-600 text-teal-700">📦</div>
-              <div>
-                <h4 className="font-semibold text-slate-800">
-                  Centralized Inventory
-                </h4>
-                <p className="text-sm text-slate-600">
-                  Track stock levels and warehouse data in real time.
-                </p>
-              </div>
+          <div className="relative w-full max-w-[480px] rounded-[22px] border border-souq-line bg-white p-[18px] shadow-[0_24px_60px_rgba(25,152,253,0.14)]">
+            <div className="mb-3.5 flex items-center justify-between">
+              <span className="text-sm font-semibold">Dashboard</span>
+              <span className="rounded-lg bg-souq-teal-wash px-2 py-1 text-[11px] font-semibold text-souq-teal-label">
+                Main Warehouse
+              </span>
             </div>
-
-            <div className="flex gap-4 items-start bg-teal-100 border border-slate-200 rounded-xl p-5 shadow-sm">
-              <div className="p-3 rounded-lg bg-teal-600 text-blue-700">📊</div>
-              <div>
-                <h4 className="font-semibold text-slate-800">
-                  Business Insights
-                </h4>
-                <p className="text-sm text-slate-600">
-                  Analyze sales, revenue, and performance with clarity.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex gap-4 items-start bg-teal-100 border border-slate-200 rounded-xl p-5 shadow-sm">
-              <div className="p-3 rounded-lg bg-teal-600 text-purple-700">
-                🔒
-              </div>
-              <div>
-                <h4 className="font-semibold text-slate-800">
-                  Secure Access Control
-                </h4>
-                <p className="text-sm text-slate-600">
-                  Role-based access for Admins, Managers, and Staff.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Footer Note */}
-          <p className="text-xs text-teal-200 pt-4 text-center">
-            © {new Date().getFullYear()} DevSouq Technologies — All rights
-            reserved.
-          </p>
-        </div>
-      </div>
-
-      {/* RIGHT SIDE – Clean Login Panel (Removed non-professional curve) */}
-      <div className="w-full sm:w-1/2 p-6 flex items-center justify-center bg-white shadow-xl [clip-path:ellipse(100%_130%_at_100%_50%)]">
-        <div className="max-w-md w-full">
-          <div className="text-center mb-8">
-            <h1 className="text-3xl font-bold text-teal-900">InventorySouq</h1>
-            <p className="text-gray-600">by DevSouq Technologies</p>
-          </div>
-
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <div className="mb-6">
-              <label
-                htmlFor="email"
-                className="block text-gray-700 text-sm font-medium mb-2"
-              >
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                {...register("email")}
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                style={{ textTransform: "none" }}
-                className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 !normal-case"
-                placeholder="you@example.com"
-              />
-              {errors.email && (
-                <p className="text-red-500 text-sm mt-1">
-                  {errors.email.message}
-                </p>
-              )}
-            </div>
-
-            <div className="mb-6">
-              <label
-                htmlFor="password"
-                className="block text-gray-700 text-sm font-medium mb-2"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  {...register("password")}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  style={{ textTransform: "none" }}
-                  className="w-full p-3 pr-12 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 !normal-case"
-                  placeholder="Enter your password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-teal-600"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? (
-                    <IoEyeOutline size={20} />
-                  ) : (
-                    <IoEyeOffOutline size={20} />
-                  )}
-                </button>
-              </div>
-              {errors.password && (
-                <p className="text-red-500 text-sm mt-1">
-                  {errors.password.message}
-                </p>
-              )}
-            </div>
-
-            {isOtpStep && (
-              <div className="mb-6">
-                <div className="rounded-md border border-teal-200 bg-teal-50 px-4 py-3 mb-4">
-                  <p className="text-sm text-gray-700 font-medium">
-                    One time OTP sent to your email{" "}
-                    <span className="text-teal-700">
-                      {otpSession?.maskedEmail || otpSession?.email}
-                    </span>
-                  </p>
+            <div className="flex gap-2.5">
+              {[
+                ["Profit", "bg-souq-teal-wash", "text-souq-teal-label"],
+                ["Receivable", "bg-souq-blue-wash", "text-souq-blue-ink"],
+                ["Payable", "bg-souq-violet-wash", "text-souq-violet-ink"],
+              ].map(([label, bg, ink]) => (
+                <div key={label} className={`flex-1 rounded-[14px] px-3.5 py-3 ${bg}`}>
+                  <div className={`text-[11px] font-semibold ${ink}`}>{label}</div>
+                  <div className="mt-1 h-2 w-3/4 rounded bg-white/80" />
+                  <div className="mt-1.5 h-2 w-1/2 rounded bg-white/60" />
                 </div>
+              ))}
+            </div>
+            <div className="mt-3.5 rounded-[14px] border border-souq-divider px-3.5 py-3">
+              <div className="text-xs font-semibold">Sales &amp; Purchases</div>
+              <div className="mt-2.5 flex h-24 items-end gap-2 border-b border-souq-divider">
+                {[
+                  [40, 26],
+                  [52, 34],
+                  [34, 44],
+                  [60, 38],
+                  [48, 56],
+                ].map(([a, b], i) => (
+                  <div key={i} className="flex flex-1 items-end justify-center gap-[3px]">
+                    <i className="block w-[9px] rounded-t-[3px] bg-souq-teal-border" style={{ height: a }} />
+                    <i className="block w-[9px] rounded-t-[3px] bg-souq-violet-border" style={{ height: b }} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
 
-                <div className="flex justify-between">
-                  <label className="block text-gray-700 text-sm font-medium mb-2">
-                    OTP
+        {/* RIGHT: form */}
+        <section className="flex flex-1 basis-1/2 flex-col px-5 py-7 sm:px-11">
+          <div className="flex flex-1 items-center justify-center pb-10">
+            <div className="flex w-full max-w-[420px] flex-col gap-[18px]">
+              <div className="text-center">
+                <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-souq-primary">
+                  <KeyRound size={26} strokeWidth={2} color="#062B3F" aria-hidden="true" />
+                </div>
+                <h1 className="text-[28px] font-bold tracking-[-0.02em] text-souq-ink">
+                  Welcome back
+                </h1>
+                <p className="mt-1.5 text-sm text-souq-muted">
+                  Sign in to manage your stock, sales and purchases
+                </p>
+              </div>
+
+              <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-[18px]" noValidate>
+                <div>
+                  <label htmlFor="email" className="mb-1.5 block text-[13px] font-medium text-souq-ink">
+                    Email <span className="text-[#EE4445]">*</span>
                   </label>
-                  <span className="text-sm font-semibold text-red-600">
-                    {secondsLeft <= 0 ? "Expired" : `${secondsLeft}s`}
-                  </span>
+                  <div className={`${fieldBase} ${errors.email ? "border-red-400" : "border-souq-line"}`}>
+                    <Mail size={18} strokeWidth={2} className="shrink-0 text-souq-muted" aria-hidden="true" />
+                    <input
+                      id="email"
+                      type="email"
+                      {...register("email")}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      style={{ textTransform: "none" }}
+                      className={inputBase}
+                      placeholder="you@example.com"
+                    />
+                  </div>
+                  {errors.email && (
+                    <p className="souq-field-error">{errors.email.message}</p>
+                  )}
                 </div>
-                <input
-                  type="text"
-                  value={otp}
-                  onChange={(e) =>
-                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+
+                <div>
+                  <label htmlFor="password" className="mb-1.5 block text-[13px] font-medium text-souq-ink">
+                    Password <span className="text-[#EE4445]">*</span>
+                  </label>
+                  <div className={`${fieldBase} ${errors.password ? "border-red-400" : "border-souq-line"}`}>
+                    <Lock size={18} strokeWidth={2} className="shrink-0 text-souq-muted" aria-hidden="true" />
+                    <input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      {...register("password")}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      style={{ textTransform: "none" }}
+                      className={inputBase}
+                      placeholder="Enter your password"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-souq-muted hover:bg-souq-control hover:text-souq-ink"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <Eye size={18} aria-hidden="true" /> : <EyeOff size={18} aria-hidden="true" />}
+                    </button>
+                  </div>
+                  {errors.password && (
+                    <p className="souq-field-error">{errors.password.message}</p>
+                  )}
+                </div>
+
+                {isOtpStep && (
+                  <div>
+                    <div className="mb-3 rounded-xl border border-souq-teal-border bg-souq-teal-wash px-4 py-3">
+                      <p className="text-[13px] font-medium text-souq-ink-soft">
+                        One time OTP sent to your email{" "}
+                        <span className="font-semibold text-souq-teal-label">
+                          {otpSession?.maskedEmail || otpSession?.email}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <label htmlFor="otp" className="block text-[13px] font-medium text-souq-ink">
+                        OTP
+                      </label>
+                      <span
+                        className={`souq-pill ${secondsLeft <= 0 ? "souq-pill-red" : "souq-pill-amber"}`}
+                        style={{ minHeight: 24, paddingInline: 10 }}
+                        role="timer"
+                      >
+                        {secondsLeft <= 0 ? "Expired" : `${secondsLeft}s`}
+                      </span>
+                    </div>
+                    <div className={`${fieldBase} border-souq-line`}>
+                      <input
+                        id="otp"
+                        type="text"
+                        value={otp}
+                        onChange={(e) =>
+                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="Enter 6-digit OTP"
+                        style={{ textTransform: "none" }}
+                        className={`${inputBase} text-center tracking-[0.35em]`}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-end text-[13px]">
+                  <Link to="/forgot-password" className="font-semibold text-souq-teal-label hover:underline">
+                    Forgot password?
+                  </Link>
+                </div>
+
+                <button
+                  type="submit"
+                  className="flex min-h-[50px] items-center justify-center gap-2 rounded-xl bg-souq-primary text-[15px] font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink disabled:cursor-not-allowed disabled:opacity-70"
+                  disabled={
+                    isLoginLoading ||
+                    isOtpVerifying ||
+                    (isOtpStep && secondsLeft <= 0)
                   }
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  placeholder="Enter 6-digit OTP"
-                  style={{ textTransform: "none" }}
-                  className="w-full p-3 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-center tracking-[0.35em] !normal-case"
-                />
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="w-full bg-teal-600 text-white p-3 rounded-md hover:bg-teal-700 transition duration-300 disabled:cursor-not-allowed disabled:opacity-70"
-              disabled={
-                isLoginLoading ||
-                isOtpVerifying ||
-                (isOtpStep && secondsLeft <= 0)
-              }
-            >
-              {isOtpStep
-                ? isOtpVerifying
-                  ? "Verifying OTP..."
-                  : "Verify and continue"
-                : isLoginLoading
-                  ? isOtpBypassEmail
-                    ? "Logging in..."
-                    : "Getting OTP..."
-                  : isOtpBypassEmail
-                    ? "Login"
-                    : "Get OTP"}
-            </button>
-
-            <div className="mt-3 text-right">
-              <Link
-                to="/forgot-password"
-                className="text-sm text-teal-700 hover:underline"
-              >
-                Forgot password?
-              </Link>
+                >
+                  {isOtpStep
+                    ? isOtpVerifying
+                      ? "Verifying OTP..."
+                      : "Verify and continue"
+                    : isLoginLoading
+                      ? isOtpBypassEmail
+                        ? "Logging in..."
+                        : "Getting OTP..."
+                      : isOtpBypassEmail
+                        ? "Login"
+                        : "Get OTP"}
+                  <ArrowRight size={18} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </form>
             </div>
-          </form>
-        </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-souq-muted">
+            <span>
+              Developed by{" "}
+              <a
+                href="https://devsouq.com/"
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-souq-ink hover:underline"
+              >
+                DevSouq Technologies
+              </a>
+            </span>
+            <span>© {new Date().getFullYear()} All rights reserved</span>
+          </div>
+        </section>
       </div>
     </div>
   );

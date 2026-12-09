@@ -18,6 +18,13 @@ const ROLE_PERMISSIONS = {
     notification: { read: true, write: true, delete: true },
     user: { read: true, write: true, delete: true },
     activityLog: { read: true, write: false, delete: false },
+    // Mirrors the server matrix (middleware/Authmiddleware.js). The server
+    // still decides; these only show or hide buttons.
+    payment: { read: true, write: true, delete: true },
+    invoice: { read: true, write: true, delete: true },
+    warehouse: { read: true, write: true, delete: true },
+    receiving: { read: true, write: true, delete: true },
+    fulfillment: { read: true, write: true, delete: true },
   },
   manager: {
     product: { read: true, write: true, delete: true },
@@ -30,6 +37,11 @@ const ROLE_PERMISSIONS = {
     notification: { read: true, write: false, delete: false },
     user: { read: true, write: false, delete: false },
     activityLog: { read: true, write: false, delete: false },
+    payment: { read: true, write: true, delete: true },
+    invoice: { read: true, write: true, delete: true },
+    warehouse: { read: true, write: true, delete: true },
+    receiving: { read: true, write: true, delete: true },
+    fulfillment: { read: true, write: true, delete: true },
   },
   staff: {
     product: { read: true, write: false, delete: false },
@@ -42,6 +54,11 @@ const ROLE_PERMISSIONS = {
     notification: { read: true, write: false, delete: false },
     user: { read: false, write: false, delete: false },
     activityLog: { read: true, write: false, delete: false },
+    payment: { read: true, write: true, delete: false },
+    invoice: { read: true, write: false, delete: false },
+    warehouse: { read: true, write: false, delete: false },
+    receiving: { read: true, write: true, delete: false },
+    fulfillment: { read: true, write: true, delete: false },
   },
 };
 

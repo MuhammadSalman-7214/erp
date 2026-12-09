@@ -7,7 +7,8 @@ import {
   requestPasswordReset,
   resetPassword,
 } from "../features/authSlice";
-import { Button, Inputfield } from "../UI";
+import { ArrowRight, KeyRound, Lock, Mail } from "lucide-react";
+import AuthShell, { AuthField, AUTH_SUBMIT } from "../Components/AuthShell";
 
 const ForgotPasswordPage = () => {
   const RESET_CODE_EXPIRY_SECONDS = 5 * 60;
@@ -159,127 +160,86 @@ const ForgotPasswordPage = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-100 p-6 sm:p-8">
-        <div className="text-center mb-6">
-          <h1 className="text-3xl font-bold text-teal-900">
-            Forgot Password
-          </h1>
-          <p className="text-sm text-slate-500 mt-2">
-            Request a reset code and create a new password in a secure step.
-          </p>
-        </div>
-
-        {!isResetStep ? (
-          <form onSubmit={handleRequestReset} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Email
-              </label>
-              <Inputfield
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                className="w-full"
-                placeholder="you@example.com"
-                uppercase={false}
-              />
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isForgotPasswordLoading}
-              className="w-full bg-teal-600 text-white p-3 rounded-md hover:bg-teal-700 disabled:opacity-70"
-            >
-              {isForgotPasswordLoading ? "Sending code..." : "Send reset code"}
-            </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleResetPassword} className="space-y-4">
-            <div className="rounded-md border border-teal-200 bg-teal-50 px-4 py-3">
-              <p className="text-sm text-slate-700 font-medium">
-                Reset code sent to{" "}
-                <span className="text-teal-700">
-                  {resetSession?.maskedEmail || resetSession?.email}
-                </span>
-              </p>
-            </div>
-
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-600">Code expires in</span>
-              <span className="font-semibold text-red-600">
-                {secondsLeft <= 0 ? "Expired" : formatTimeLeft(secondsLeft)}
-              </span>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Reset Code
-              </label>
-              <Inputfield
-                type="text"
-                value={otp}
-                onChange={(e) =>
-                  setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                placeholder="Enter 6-digit code"
-                className="w-full text-center tracking-[0.35em]"
-                uppercase={false}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                New Password
-              </label>
-              <Inputfield
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full"
-                placeholder="Enter new password"
-                uppercase={false}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Confirm Password
-              </label>
-              <Inputfield
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full"
-                placeholder="Confirm new password"
-                uppercase={false}
-              />
-            </div>
-
-            <Button
-              type="submit"
-              disabled={isResetPasswordLoading}
-              className="w-full bg-teal-600 text-white p-3 rounded-md hover:bg-teal-700 disabled:opacity-70"
-            >
-              {isResetPasswordLoading ? "Resetting..." : "Reset password"}
-            </Button>
-          </form>
-        )}
-
-        <Button
-          type="button"
-          className="mt-4 w-full text-sm text-teal-700 hover:underline"
-          onClick={handleBackToLogin}
-        >
+    <AuthShell
+      icon={KeyRound}
+      title="Forgot password"
+      subtitle="Request a reset code and create a new password in a secure step."
+      footer={
+        <button type="button" onClick={handleBackToLogin} className="text-center text-[13px] font-semibold text-souq-teal-label hover:underline">
           Back to login
-        </Button>
-      </div>
-    </div>
+        </button>
+      }
+    >
+      {!isResetStep ? (
+        <form onSubmit={handleRequestReset} className="flex flex-col gap-[18px]" noValidate>
+          <AuthField
+            id="fp-email"
+            label="Email"
+            icon={Mail}
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+          />
+          <button type="submit" disabled={isForgotPasswordLoading} className={AUTH_SUBMIT}>
+            {isForgotPasswordLoading ? "Sending code..." : "Send reset code"}
+            <ArrowRight size={18} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleResetPassword} className="flex flex-col gap-[18px]" noValidate>
+          <div className="rounded-xl border border-souq-teal-border bg-souq-teal-wash px-4 py-3">
+            <p className="text-[13px] font-medium text-souq-ink-soft">
+              Reset code sent to{" "}
+              <span className="font-semibold text-souq-teal-label">{resetSession?.maskedEmail || resetSession?.email}</span>
+            </p>
+          </div>
+          <div className="flex items-center justify-between text-[13px]">
+            <span className="text-souq-muted">Code expires in</span>
+            <span
+              className={`souq-pill ${secondsLeft <= 0 ? "souq-pill-red" : "souq-pill-amber"}`}
+              style={{ minHeight: 24, paddingInline: 10 }}
+              role="timer"
+            >
+              {secondsLeft <= 0 ? "Expired" : formatTimeLeft(secondsLeft)}
+            </span>
+          </div>
+          <AuthField
+            id="fp-otp"
+            label="Reset code"
+            type="text"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="Enter 6-digit code"
+            inputClassName="text-center tracking-[0.35em]"
+          />
+          <AuthField
+            id="fp-password"
+            label="New password"
+            icon={Lock}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter new password"
+          />
+          <AuthField
+            id="fp-confirm"
+            label="Confirm password"
+            icon={Lock}
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Confirm new password"
+          />
+          <button type="submit" disabled={isResetPasswordLoading} className={AUTH_SUBMIT}>
+            {isResetPasswordLoading ? "Resetting..." : "Reset password"}
+            <ArrowRight size={18} strokeWidth={2.2} aria-hidden="true" />
+          </button>
+        </form>
+      )}
+    </AuthShell>
   );
 };
 

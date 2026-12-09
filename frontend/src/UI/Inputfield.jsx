@@ -67,7 +67,7 @@ const Inputfield = forwardRef(function Inputfield(
       {error ? (
         <p
           id={`${inputId}-helptext`}
-          className={joinClasses("mt-1 text-sm text-red-500", errorClassName)}
+          className={joinClasses("souq-field-error", errorClassName)}
         >
           {error}
         </p>

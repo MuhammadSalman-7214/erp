@@ -34,3 +34,13 @@ root.render(
 // to log results (for example: reportWebVitals(console.log))
 // or send to an analytics endpoint. Learn more: https://bit.ly/CRA-vitals
 reportWebVitals();
+
+// Production only by default. Set REACT_APP_ENABLE_SW=true to try the offline
+// app shell with `npm start` (clear it from DevTools › Application when done).
+if ((process.env.NODE_ENV === "production" || process.env.REACT_APP_ENABLE_SW === "true") && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/service-worker.js").catch((error) => {
+      console.error("Offline app shell could not be registered:", error);
+    });
+  });
+}

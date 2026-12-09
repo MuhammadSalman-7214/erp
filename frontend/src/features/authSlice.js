@@ -1,5 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
+import { submitOfflineMutation } from "../lib/offlineMutations";
 
 const sanitizeUser = (user) => {
   if (!user) return null;
@@ -149,6 +150,13 @@ export const logout = createAsyncThunk(
       // localStorage.removeItem("authUser");
       return null;
     } catch (error) {
+      if (!error.response || [401, 403].includes(error.response.status)) {
+        localStorage.removeItem("token");
+        localStorage.removeItem("user");
+        localStorage.removeItem("pendingOtpSession");
+        if (typeof window !== "undefined") window.location.replace("/login");
+        return { localOnly: true };
+      }
       return rejectWithValue(error.response?.data?.message || "Logout failed");
     }
   },
@@ -219,6 +227,7 @@ export const fetchCurrentUser = createAsyncThunk(
       const response = await axiosInstance.get("auth/me", {
         withCredentials: true,
         skipAuthRedirect: true,
+        silent: true,
       });
       if (response.data?.user) {
         localStorage.setItem(
@@ -232,6 +241,10 @@ export const fetchCurrentUser = createAsyncThunk(
         localStorage.removeItem("user");
         localStorage.removeItem("token");
         return { user: null };
+      }
+      const cachedUser = readStoredUser();
+      if (cachedUser && (!error.response || error.response.status >= 500)) {
+        return { user: cachedUser, offline: true };
       }
       localStorage.removeItem("user");
       localStorage.removeItem("token");
@@ -250,18 +263,8 @@ export const updateProfile = createAsyncThunk(
         return rejectWithValue("User not authenticated. Please log in again.");
       }
 
-      const response = await axiosInstance.put(
-        "auth/updateProfile",
-        { ProfilePic: base64Image },
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-          withCredentials: true,
-        },
-      );
-
-      const updatedData = response.data;
+      const updatedData = await submitOfflineMutation({ user: storedUser, method: "PUT", url: "auth/updateProfile", payload: { ProfilePic: base64Image }, entityType: "profile", entityLabel: "Profile photo" });
+      if (updatedData?.offlinePending) return updatedData;
 
       if (updatedData && updatedData.updatedUser) {
         localStorage.setItem(
@@ -291,18 +294,8 @@ export const updateCompanyInfo = createAsyncThunk(
         return rejectWithValue("User not authenticated. Please log in again.");
       }
 
-      const response = await axiosInstance.put(
-        "auth/company-info",
-        payload,
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-          withCredentials: true,
-        },
-      );
-
-      const updatedData = response.data;
+      const updatedData = await submitOfflineMutation({ user: storedUser, method: "PUT", url: "auth/company-info", payload, entityType: "profile", entityLabel: "Company information" });
+      if (updatedData?.offlinePending) return updatedData;
 
       if (updatedData?.updatedUser) {
         localStorage.setItem(
@@ -568,6 +561,7 @@ const authSlice = createSlice({
       })
       .addCase(fetchCurrentUser.fulfilled, (state, action) => {
         state.user = sanitizeUser(action.payload?.user);
+        if (state.user) localStorage.setItem("user", JSON.stringify(state.user));
         state.token = null;
         state.isAuthenticated = !!action.payload?.user;
         state.isAuthChecked = true;
@@ -586,6 +580,7 @@ const authSlice = createSlice({
     builder
       .addCase(updateProfile.fulfilled, (state, action) => {
         state.isupdateProfile = false;
+        if (action.payload?.offlinePending) return;
         state.user = { ...state.user, ...action.payload };
       })
       .addCase(updateProfile.rejected, (state) => {
@@ -596,6 +591,7 @@ const authSlice = createSlice({
       })
       .addCase(updateCompanyInfo.fulfilled, (state, action) => {
         state.isupdateCompanyInfo = false;
+        if (action.payload?.offlinePending) return;
         state.user = { ...state.user, ...action.payload };
       })
       .addCase(updateCompanyInfo.rejected, (state) => {

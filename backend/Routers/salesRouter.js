@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const validateRequest = require("../middleware/validateRequest");
+const requireOfflineEnabled = require("../middleware/requireOfflineEnabled");
+const offlineSyncLimits = require("../middleware/offlineSyncLimits");
 const {
   saleBody,
   saleUpdateBody,
@@ -39,6 +41,19 @@ router.get(
   checkPermission("sales", "read"),
   validateRequest({ params: idParam("id") }),
   getSaleById,
+);
+router.post(
+  "/offline-sync",
+  authmiddleware,
+  checkPermission("sales", "write"),
+  requireOfflineEnabled,
+  offlineSyncLimits,
+  validateRequest({ body: saleBody }),
+  (req, res, next) => {
+    req.isOfflineSync = true;
+    next();
+  },
+  createSale,
 );
 router.post(
   "/",

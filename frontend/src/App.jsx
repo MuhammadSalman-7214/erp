@@ -33,6 +33,7 @@ import InvoiceEditPage from "./pages/InvoiceEditPage";
 import CreateInvoicePage from "./pages/CreateInvoicePage";
 import NotFoundPage from "./pages/NotFoundPage";
 import PaymentsPage from "./pages/PaymentsPage";
+import PaymentHistoryPage from "./pages/PaymentHistoryPage";
 import Customerpage from "./pages/Customerpage";
 import CustomerDetailPage from "./pages/CustomerDetailPage";
 import SupplierDetailPage from "./pages/SupplierDetailPage";
@@ -44,8 +45,18 @@ import AIInsightsHistoryPage from "./pages/AIInsightsHistoryPage";
 import ReceivingTasksPage from "./pages/ReceivingTasksPage";
 import ReceiptDetailPage from "./pages/ReceiptDetailPage";
 import WarehouseSettingsPage from "./pages/WarehouseSettingsPage";
+import TransfersPage from "./pages/TransfersPage";
+import WarehouseStaffPage from "./pages/WarehouseStaffPage";
 import FulfillmentTasksPage from "./pages/FulfillmentTasksPage";
 import FulfillmentDetailPage from "./pages/FulfillmentDetailPage";
+import OfflineSyncManager from "./lib/OfflineSyncManager";
+import OfflineCustomerQueue from "./Components/OfflineCustomerQueue";
+import OfflineSyncCenterPage from "./pages/OfflineSyncCenterPage";
+
+const OfflineSyncPanel = () => {
+  const user = useSelector((state) => state.auth.user);
+  return <OfflineCustomerQueue user={user} />;
+};
 
 const RoleDashboardLayout = () => {
   const { user } = useSelector((state) => state.auth);
@@ -113,6 +124,8 @@ function App() {
       <AuthBootstrapper>
         <div>
           <Toaster />
+          <OfflineSyncManager />
+          <OfflineSyncPanel />
           <Routes>
             {/* Public Routes */}
             <Route path="/login" element={<LoginPage />} />
@@ -131,38 +144,6 @@ function App() {
 
             {/* Lightweight, scan-first warehouse UI — intentionally outside the
                 full ERP dashboard shell (no sidebar/topnavbar) per WMS scope. */}
-            <Route
-              path="/warehouse/receiving"
-              element={
-                <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
-                  <ReceivingTasksPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/warehouse/receiving/:id"
-              element={
-                <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
-                  <ReceiptDetailPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/warehouse/fulfillment"
-              element={
-                <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
-                  <FulfillmentTasksPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/warehouse/fulfillment/:id"
-              element={
-                <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
-                  <FulfillmentDetailPage />
-                </ProtectedRoute>
-              }
-            />
 
             {/* Protected App Routes (role-based) */}
             <Route
@@ -177,6 +158,7 @@ function App() {
               <Route path="product" element={<ProductByRole />} />
               <Route path="order" element={<Orderpage />} />
               <Route path="sales" element={<Salespage />} />
+              <Route path="offline-sync" element={<OfflineSyncCenterPage />} />
               <Route path="stock-transaction" element={<StockTransactionGate />} />
               <Route
                 path="category"
@@ -220,6 +202,14 @@ function App() {
                 }
               />
               <Route path="payments" element={<PaymentsPage />} />
+              <Route
+                path="payments/history"
+                element={
+                  <ProtectedRoute allowedRoles={["admin", "manager"]}>
+                    <PaymentHistoryPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="notifications" element={<NotificationsByRole />} />
               <Route path="Profilepage" element={<Profilepage />} />
               <Route path="setting" element={<Settings />} />
@@ -237,6 +227,22 @@ function App() {
                 }
               />
               <Route
+                path="warehouse/transfers"
+                element={
+                  <ProtectedRoute allowedRoles={["admin", "manager"]}>
+                    <TransfersPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="warehouse/staff"
+                element={
+                  <ProtectedRoute allowedRoles={["admin", "manager"]}>
+                    <WarehouseStaffPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
                 path="warehouses"
                 element={
                   <ProtectedRoute allowedRoles={["admin", "manager"]}>
@@ -244,6 +250,38 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+                <Route
+                  path="warehouse/receiving"
+                  element={
+                    <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
+                      <ReceivingTasksPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="warehouse/receiving/:id"
+                  element={
+                    <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
+                      <ReceiptDetailPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="warehouse/fulfillment"
+                  element={
+                    <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
+                      <FulfillmentTasksPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="warehouse/fulfillment/:id"
+                  element={
+                    <ProtectedRoute allowedRoles={["admin", "manager", "staff"]}>
+                      <FulfillmentDetailPage />
+                    </ProtectedRoute>
+                  }
+                />
               <Route
                 path="activity-log"
                 element={

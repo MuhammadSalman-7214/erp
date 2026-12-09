@@ -130,9 +130,38 @@ const initDb = async () => {
       customerCode VARCHAR(255),
       openingBalance DECIMAL(12,2) DEFAULT 0,
       openingBalanceNote TEXT,
+      offline_request_id VARCHAR(100) DEFAULT NULL,
+      offline_request_hash CHAR(64) DEFAULT NULL,
+      source VARCHAR(20) NOT NULL DEFAULT 'online',
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_customers_offline_request (user_id, offline_request_id),
       INDEX idx_customers_user (user_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS offline_idempotency_requests (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      account_id BIGINT NOT NULL,
+      request_id VARCHAR(100) NOT NULL,
+      operation_hash CHAR(64) NOT NULL,
+      response_status INT DEFAULT NULL,
+      response_body JSON DEFAULT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_offline_idempotency (account_id, request_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS offline_discard_audit (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,
+      account_id BIGINT NOT NULL,
+      user_id BIGINT NOT NULL,
+      request_id VARCHAR(100) NOT NULL,
+      source_request_id VARCHAR(100) NOT NULL,
+      entity_type VARCHAR(50) NOT NULL,
+      entity_label VARCHAR(255) DEFAULT NULL,
+      temporary_number VARCHAR(100) DEFAULT NULL,
+      reason TEXT NOT NULL,
+      payload_hash CHAR(64) NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_offline_discard_audit (account_id, request_id),
+      INDEX idx_offline_discard_source (account_id, source_request_id)
     )`,
     `CREATE TABLE IF NOT EXISTS orders (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -171,6 +200,13 @@ const initDb = async () => {
       paymentStatus VARCHAR(50) DEFAULT 'unpaid',
       paymentMethod VARCHAR(50),
       invoice INT,
+      source VARCHAR(20) NOT NULL DEFAULT 'online',
+      temporaryNumber VARCHAR(100) DEFAULT NULL,
+      deviceId VARCHAR(100) DEFAULT NULL,
+      realSaleAt DATETIME DEFAULT NULL,
+      syncedAt DATETIME DEFAULT NULL,
+      needsReview TINYINT(1) NOT NULL DEFAULT 0,
+      reviewReason TEXT DEFAULT NULL,
       status VARCHAR(50),
       stockOutRecorded TINYINT(1) DEFAULT 0,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -192,6 +228,7 @@ const initDb = async () => {
       id INT AUTO_INCREMENT PRIMARY KEY,
       user_id INT NOT NULL,
       invoiceNumber VARCHAR(255),
+      temporaryNumber VARCHAR(100) DEFAULT NULL,
       invoiceType VARCHAR(50),
       customerId INT,
       customer_code VARCHAR(255),
@@ -212,6 +249,9 @@ const initDb = async () => {
       paymentMethod VARCHAR(50),
       paidAt DATETIME,
       notes TEXT,
+      source VARCHAR(20) NOT NULL DEFAULT 'online',
+      temporaryNumber VARCHAR(100) DEFAULT NULL,
+      deviceId VARCHAR(100) DEFAULT NULL,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       INDEX idx_invoices_user (user_id)
@@ -353,6 +393,11 @@ const initDb = async () => {
       companyName VARCHAR(255) DEFAULT '',
       companyDescription TEXT,
       companyLogo TEXT,
+      offlineEnabled TINYINT(1) NOT NULL DEFAULT 0,
+      offlineStopNew TINYINT(1) NOT NULL DEFAULT 0,
+      offlineStopNewAt DATETIME DEFAULT NULL,
+      offlineMaxHours INT NOT NULL DEFAULT 72,
+      offlineStockPolicy VARCHAR(30) NOT NULL DEFAULT 'accept_flag',
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       UNIQUE KEY uniq_company_settings_user (user_id),
@@ -465,6 +510,43 @@ const initDb = async () => {
       INDEX idx_inventory_txn_user (user_id),
       INDEX idx_inventory_txn_product_code (product_code_id),
       INDEX idx_inventory_txn_reference (reference_type, reference_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS stock_transfers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      transfer_no VARCHAR(50) NOT NULL,
+      from_warehouse_id INT NOT NULL,
+      to_warehouse_id INT NOT NULL,
+      status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+      notes TEXT,
+      created_by INT DEFAULT NULL,
+      received_by INT DEFAULT NULL,
+      sent_at DATETIME DEFAULT NULL,
+      received_at DATETIME DEFAULT NULL,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uniq_transfer_no (user_id, transfer_no),
+      INDEX idx_transfers_user (user_id, status)
+    )`,
+    `CREATE TABLE IF NOT EXISTS stock_transfer_lines (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      transfer_id INT NOT NULL,
+      user_id INT NOT NULL,
+      product_code_id INT NOT NULL,
+      quantity DECIMAL(12,2) NOT NULL,
+      INDEX idx_transfer_lines_transfer (transfer_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS stock_transfer_allocations (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      transfer_id INT NOT NULL,
+      line_id INT NOT NULL,
+      user_id INT NOT NULL,
+      product_code_id INT NOT NULL,
+      batch_no VARCHAR(255) DEFAULT NULL,
+      expiry_date DATE DEFAULT NULL,
+      cost_price DECIMAL(12,2) DEFAULT 0,
+      quantity DECIMAL(12,2) NOT NULL,
+      INDEX idx_transfer_alloc_transfer (transfer_id)
     )`,
     `CREATE TABLE IF NOT EXISTS goods_receipts (
       id INT AUTO_INCREMENT PRIMARY KEY,
@@ -580,6 +662,21 @@ const initDb = async () => {
     }
   }
 
+  // Per-product unit and low-stock threshold (the product form's "Unit" and
+  // "Low-stock level"). Existing rows get the old fixed defaults.
+  for (const [column, ddl] of [
+    ["unit", "VARCHAR(50) NOT NULL DEFAULT 'Piece'"],
+    ["reorderLevel", "INT NOT NULL DEFAULT 50"],
+  ]) {
+    try {
+      await query(`ALTER TABLE products ADD COLUMN ${column} ${ddl}`);
+    } catch (error) {
+      if (error?.errno !== 1060) {
+        throw error;
+      }
+    }
+  }
+
   try {
     await query(
       "ALTER TABLE users ADD COLUMN isActive TINYINT(1) NOT NULL DEFAULT 1",
@@ -635,6 +732,23 @@ const initDb = async () => {
     await query("UPDATE users SET account_id = id WHERE account_id IS NULL");
   } catch (error) {
     throw error;
+  }
+
+  // City and email for customers (both optional, additive).
+  for (const [column, ddl] of [
+    ["contact_city", "VARCHAR(120) DEFAULT NULL"],
+    ["contact_email", "VARCHAR(255) DEFAULT NULL"],
+  ]) {
+    try {
+      await query(`ALTER TABLE customers ADD COLUMN ${column} ${ddl}`);
+    } catch (error) {
+      if (isTableEngineError(error)) {
+        logTableEngineWarning(`ALTER TABLE customers ADD COLUMN ${column}`, error);
+      }
+      if (error?.errno !== 1060) {
+        throw error;
+      }
+    }
   }
 
   try {
@@ -809,6 +923,58 @@ const initDb = async () => {
   // "duplicate column" (1060) / "duplicate key name" (1061) errors mean it
   // already ran and are expected on every boot after the first.
   const idempotentAlters = [
+    { sql: "ALTER TABLE sales ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'online'", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN temporaryNumber VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN deviceId VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN realSaleAt DATETIME DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN syncedAt DATETIME DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN needsReview TINYINT(1) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN reviewReason TEXT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE invoices ADD COLUMN temporaryNumber VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN offlineEnabled TINYINT(1) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN offlineStopNew TINYINT(1) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN offlineStopNewAt DATETIME DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN offlineMaxHours INT NOT NULL DEFAULT 72", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN offlineStockPolicy VARCHAR(30) NOT NULL DEFAULT 'accept_flag'", okErrno: 1060 },
+    // Phase 1 (design rollout): optional, nullable additions only so existing
+    // rows and queued offline requests keep working unchanged.
+    { sql: "ALTER TABLE warehouses ADD COLUMN city VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE warehouses ADD COLUMN address TEXT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE warehouses ADD COLUMN manager_user_id INT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN warehouse_id INT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN saleDate DATETIME DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE sales ADD COLUMN notes TEXT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE orders ADD COLUMN orderDate DATETIME DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE orders ADD COLUMN note TEXT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE orders ADD COLUMN cancelled TINYINT(1) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE payments ADD COLUMN reference VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN phone VARCHAR(50) DEFAULT ''", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN address TEXT DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN taxRate DECIMAL(6,2) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE company_settings ADD COLUMN openingBalance DECIMAL(14,2) NOT NULL DEFAULT 0", okErrno: 1060 },
+    { sql: "ALTER TABLE payments ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'online'", okErrno: 1060 },
+    { sql: "ALTER TABLE payments ADD COLUMN temporaryNumber VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    { sql: "ALTER TABLE payments ADD COLUMN deviceId VARCHAR(100) DEFAULT NULL", okErrno: 1060 },
+    {
+      sql: "ALTER TABLE offline_idempotency_requests ADD COLUMN operation_hash CHAR(64) NOT NULL DEFAULT ''",
+      okErrno: 1060,
+    },
+    {
+      sql: "ALTER TABLE customers ADD COLUMN offline_request_id VARCHAR(100) DEFAULT NULL",
+      okErrno: 1060,
+    },
+    {
+      sql: "ALTER TABLE customers ADD COLUMN offline_request_hash CHAR(64) DEFAULT NULL",
+      okErrno: 1060,
+    },
+    {
+      sql: "ALTER TABLE customers ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'online'",
+      okErrno: 1060,
+    },
+    {
+      sql: "ALTER TABLE customers ADD UNIQUE INDEX uniq_customers_offline_request (user_id, offline_request_id)",
+      okErrno: 1061,
+    },
     // Reservation buckets used to overwrite `batch_no` with an internal tag,
     // destroying the original lot number. The tag now lives here instead.
     {

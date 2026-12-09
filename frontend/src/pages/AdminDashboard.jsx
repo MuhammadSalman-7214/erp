@@ -7,23 +7,23 @@ function AdminDashboard() {
   const { sidebarOpen } = useSelector((state) => state.sidebar);
 
   return (
-    <div className="flex h-screen bg-gray-100">
+    <div className="erp-shell flex h-dvh min-h-0 overflow-hidden bg-slate-100">
       <Sidebar />
 
       <div
-        className={`flex flex-col flex-1 transition-all duration-300 ${
-          sidebarOpen ? "ml-64" : "ml-14"
+        className={`flex min-h-0 min-w-0 flex-1 flex-col transition-[margin] duration-300 ${
+          sidebarOpen ? "md:ml-[270px]" : "md:ml-[84px]"
         }`}
       >
         <div
-          className={`fixed top-0 z-40 transition-all duration-300 ${
-            sidebarOpen ? "left-64" : "left-14"
+          className={`fixed inset-x-0 top-0 z-40 transition-[left] duration-300 md:right-0 ${
+            sidebarOpen ? "md:left-[270px]" : "md:left-[84px]"
           } right-0`}
         >
           <TopNavbar />
         </div>
 
-        <main className="pt-20 h-full overflow-y-auto">
+        <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-[104px]">
           <Outlet />
         </main>
       </div>

@@ -3,63 +3,200 @@ import axiosInstance from "../lib/axios";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import toast from "react-hot-toast";
-import { Bar, Line } from "react-chartjs-2";
+import { Bar } from "react-chartjs-2";
 import {
   Chart as ChartJS,
   CategoryScale,
   LinearScale,
   BarElement,
-  LineElement,
-  PointElement,
   Tooltip,
   Legend,
 } from "chart.js";
-import { SelectDropdown } from "../UI";
 import {
+  AlertCircle,
+  ChevronRight,
   Clipboard,
   CreditCard,
-  DollarSign,
+  Flame,
+  Landmark,
   Package,
-  TrendingUp,
+  PackageX,
+  ShoppingBag,
+  ShoppingCart,
   TrendingDown,
-  AlertCircle,
-  Clock,
-  ShoppingCartIcon,
-  DollarSignIcon,
-  CreditCardIcon,
+  TrendingUp,
+  Wallet,
+  ArrowDown,
+  ArrowUp,
 } from "lucide-react";
-import { formatDateLabel } from "../lib/dateFormat";
 import { dashboardShowFinancialAmountsStorageKey } from "../features/dashboardSlice";
 import BusinessInsightPopup from "../Components/BusinessInsightPopup";
+import { useRolePermissions } from "../hooks/useRolePermissions";
 
 ChartJS.register(
   CategoryScale,
   LinearScale,
   BarElement,
-  LineElement,
-  PointElement,
   Tooltip,
   Legend,
 );
 
-const chartBarPalette = [
-  {
-    border: "rgba(20, 184, 166, 1)",
-    fill: "rgba(20, 184, 166, 0.16)",
+// Brand colours (InventorySouq design system): teal = sales, violet = purchases.
+const chartTooltip = (enabled) => ({
+  enabled,
+  backgroundColor: "#1D1F23",
+  padding: 12,
+  titleColor: "#fff",
+  bodyColor: "#fff",
+  cornerRadius: 10,
+});
+
+const chartScales = {
+  x: {
+    grid: { display: false },
+    border: { display: false },
+    ticks: { color: "#5E636B", font: { size: 12 } },
   },
-  {
-    border: "rgba(59, 130, 246, 1)",
-    fill: "rgba(59, 130, 246, 0.16)",
+  y: {
+    beginAtZero: true,
+    grid: { color: "#EDF0F3" },
+    border: { display: false },
+    ticks: { color: "#5E636B", font: { size: 12 } },
   },
-  {
-    border: "rgba(245, 158, 11, 1)",
-    fill: "rgba(245, 158, 11, 0.16)",
-  },
-  {
-    border: "rgba(244, 63, 94, 1)",
-    fill: "rgba(244, 63, 94, 0.16)",
-  },
+};
+
+const RANGE_OPTIONS = [
+  { value: "today", label: "Today" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
 ];
+
+const KPI_STYLES = {
+  teal: {
+    hex: "#02C7B0",
+    wash: "#EAFAF8",
+    border: "#A9EBE3",
+    glow: "radial-gradient(130% 85% at 0% 100%, rgba(2,199,176,.30), rgba(255,255,255,0) 62%), #FFFFFF",
+  },
+  blue: {
+    hex: "#1998FD",
+    wash: "#EAF4FF",
+    border: "#B4DBFE",
+    glow: "radial-gradient(130% 85% at 0% 100%, rgba(25,152,253,.28), rgba(255,255,255,0) 62%), #FFFFFF",
+  },
+  violet: {
+    hex: "#7A5AF9",
+    wash: "#F2EEFF",
+    border: "#D0C5FD",
+    glow: "radial-gradient(130% 85% at 0% 100%, rgba(122,90,249,.28), rgba(255,255,255,0) 62%), #FFFFFF",
+  },
+  orange: {
+    hex: "#FE5B1E",
+    wash: "#FFF0E8",
+    border: "#FFC7AE",
+    glow: "radial-gradient(130% 85% at 0% 100%, rgba(254,91,30,.26), rgba(255,255,255,0) 62%), #FFFFFF",
+  },
+};
+
+const LOW_STOCK_LIMIT = 50;
+const LOW_GRID = "grid grid-cols-[minmax(150px,1.4fr)_minmax(140px,1fr)_110px_20px] gap-3 px-[22px]";
+
+// Semicircle gauge split by product health: well stocked / low / out.
+const StockGauge = ({ ok, low, out }) => {
+  const total = ok + low + out;
+  const radius = 90;
+  const length = Math.PI * radius;
+  const path = "M 10 100 A 90 90 0 0 1 190 100";
+  let offset = 0;
+  const segments = [
+    [ok, "#22B26B"],
+    [low, "#F08A1C"],
+    [out, "#EE4445"],
+  ].map(([count, color]) => {
+    const size = total ? (count / total) * length : 0;
+    const segment = { color, size, offset };
+    offset += size;
+    return segment;
+  });
+  return (
+    <svg viewBox="0 0 200 108" className="w-full" role="img" aria-label={`${ok} well stocked, ${low} low stock, ${out} out of stock`}>
+      <path d={path} fill="none" stroke="#EDF0F3" strokeWidth="16" strokeLinecap="round" />
+      {segments.map(({ color, size, offset: start }) =>
+        size > 0 ? (
+          <path
+            key={color}
+            d={path}
+            fill="none"
+            stroke={color}
+            strokeWidth="16"
+            strokeDasharray={`${Math.max(size - 2, 0)} ${length}`}
+            strokeDashoffset={-start}
+          />
+        ) : null,
+      )}
+    </svg>
+  );
+};
+
+const daysLate = (dueDate) => {
+  const due = new Date(dueDate);
+  if (Number.isNaN(due.getTime())) return null;
+  return Math.max(0, Math.floor((Date.now() - due.getTime()) / 86400000));
+};
+
+// A whole row links to its module; no buttons inside rows.
+const RowLink = ({ onOpen, children }) =>
+  onOpen ? (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-h-[44px] w-full items-center gap-2.5 border-t border-souq-divider px-[22px] py-3 text-left transition hover:bg-souq-subtle focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink"
+    >
+      {children}
+      <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-souq-muted" aria-hidden="true" />
+    </button>
+  ) : (
+    <div className="flex min-h-[44px] w-full items-center gap-2.5 border-t border-souq-divider px-[22px] py-3">
+      {children}
+    </div>
+  );
+
+const CardHeader = ({ title, hint, onViewAll, linkLabel = "View all" }) => (
+  <div className="mb-3 flex items-start justify-between gap-3 px-[22px]">
+    <div className="min-w-0">
+      <h2 className="souq-card-title !mb-0">{title}</h2>
+      {hint && <p className="mt-0.5 text-[12.5px] text-souq-muted">{hint}</p>}
+    </div>
+    {onViewAll && (
+      <button
+        type="button"
+        onClick={onViewAll}
+        className="shrink-0 rounded-lg px-1 py-0.5 text-[13px] font-semibold text-souq-blue-ink hover:underline"
+      >
+        {linkLabel} →
+      </button>
+    )}
+  </div>
+);
+
+const EmptyState = ({ icon: Icon, text }) => (
+  <div className="border-t border-souq-divider px-[22px] py-8 text-center">
+    <Icon className="mx-auto mb-2 h-10 w-10 text-souq-line-control" aria-hidden="true" />
+    <p className="text-sm text-souq-muted">{text}</p>
+  </div>
+);
+
+const RowSkeleton = ({ count = 4 }) =>
+  Array.from({ length: count }).map((_, index) => (
+    <div
+      key={index}
+      className="flex animate-pulse items-center justify-between border-t border-souq-divider px-[22px] py-3.5"
+    >
+      <div className="h-4 w-32 rounded-full bg-souq-divider" />
+      <div className="h-4 w-20 rounded-full bg-souq-divider" />
+    </div>
+  ));
 
 function Dashboardpage() {
   const navigate = useNavigate();
@@ -75,85 +212,34 @@ function Dashboardpage() {
   const [recentInvoices, setRecentInvoices] = useState([]);
   const [overdueInvoices, setOverdueInvoices] = useState([]);
   const [lowStockProducts, setLowStockProducts] = useState([]);
+  const [stockSummary, setStockSummary] = useState({ totalUnits: 0, ok: 0, low: 0, out: 0 });
+  const [topSelling, setTopSelling] = useState({ units: [], revenue: [] });
+  const [topBy, setTopBy] = useState("units");
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState(null);
   const [bannerLoading, setBannerLoading] = useState(false);
   const [resolvedUser, setResolvedUser] = useState(user);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
   const [dashboardReady, setDashboardReady] = useState(false);
   const [businessInsight, setBusinessInsight] = useState(null);
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightAcknowledging, setInsightAcknowledging] = useState(false);
 
-  const sortedRecentInvoices = useMemo(
+  const latestInvoices = useMemo(
     () =>
-      [...recentInvoices].sort(
-        (a, b) =>
-          new Date(a.createdAt || a.issueDate || 0).getTime() -
-          new Date(b.createdAt || b.issueDate || 0).getTime(),
-      ),
+      [...recentInvoices]
+        .sort(
+          (x, y) =>
+            new Date(y.createdAt || y.issueDate || 0).getTime() -
+            new Date(x.createdAt || x.issueDate || 0).getTime(),
+        )
+        .slice(0, 4),
     [recentInvoices],
   );
 
-  const accentStyles = {
-    emerald: {
-      bar: "bg-emerald-500",
-      bg: "bg-gradient-to-b from-emerald-100 to-white",
-      text: "text-emerald-600",
-      ring: "ring-emerald-100",
-    },
-    blue: {
-      bar: "bg-blue-500",
-      bg: "bg-gradient-to-b from-blue-100 to-white",
-      text: "text-blue-600",
-      ring: "ring-blue-100",
-    },
-    teal: {
-      bar: "bg-teal-500",
-      bg: "bg-gradient-to-b from-teal-100 to-white",
-      text: "text-teal-600",
-      ring: "ring-teal-100",
-    },
-    amber: {
-      bar: "bg-amber-500",
-      bg: "bg-gradient-to-b from-amber-100 to-white",
-      text: "text-amber-600",
-      ring: "ring-amber-100",
-    },
-    purple: {
-      bar: "bg-violet-500",
-      bg: "bg-gradient-to-b from-violet-100 to-white",
-      text: "text-violet-600",
-      ring: "ring-violet-100",
-    },
-  };
+  const canViewInvoices = ["admin", "manager"].includes(user?.role);
 
-  const quickActions = [
-    {
-      label: "New Sale",
-      path: "/sales",
-      icon: DollarSignIcon,
-      accent: "emerald",
-    },
-    {
-      label: "New Purchase",
-      path: "/order",
-      icon: ShoppingCartIcon,
-      accent: "blue",
-    },
-    {
-      label: "Make Payment",
-      path: "/payments",
-      icon: CreditCardIcon,
-      accent: "amber",
-    },
-    {
-      label: "Add Product",
-      path: "/product",
-      icon: Package,
-      accent: "purple",
-    },
-  ];
+  const { hasPermission } = useRolePermissions();
+  const canWrite = (resource) => hasPermission(resource, "write");
 
   useEffect(() => {
     const fetchSummary = async () => {
@@ -165,6 +251,8 @@ function Dashboardpage() {
         setRecentInvoices(res.data.recentInvoices || []);
         setOverdueInvoices(res.data.overdueInvoices || []);
         setLowStockProducts(res.data.lowStockProducts || []);
+        setStockSummary(res.data.stockSummary || { totalUnits: 0, ok: 0, low: 0, out: 0 });
+        setTopSelling(res.data.topSelling || { units: [], revenue: [] });
       } catch (error) {
         console.error("Failed to load dashboard summary:", error);
       } finally {
@@ -300,594 +388,507 @@ function Dashboardpage() {
     }
   };
 
-  const todayChartData = useMemo(
-    () => ({
-      labels: ["Sales", "Purchases", "Received", "Paid"],
-      datasets: [
-        {
-          label: "Total",
-          data: [
-            safeNumber(summary?.totalSales),
-            safeNumber(summary?.totalPurchases),
-            safeNumber(summary?.totalReceivedPayments),
-            safeNumber(summary?.totalPaidPayments),
-          ],
-          backgroundColor: chartBarPalette.map((item) => item.fill),
-          borderColor: chartBarPalette.map((item) => item.border),
-          borderWidth: 2,
-          borderRadius: {
-            topLeft: 16,
-            topRight: 16,
-            bottomLeft: 0,
-            bottomRight: 0,
-          },
-          borderSkipped: false,
-          hoverBackgroundColor: chartBarPalette.map((item) => item.fill),
-        },
-      ],
-    }),
-    [
-      summary?.totalSales,
-      summary?.totalPurchases,
-      summary?.totalReceivedPayments,
-      summary?.totalPaidPayments,
-    ],
-  );
-
-  const todayChartOptions = useMemo(
-    () => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          enabled: showFinancialAmounts,
-          backgroundColor: "rgba(15, 23, 42, 0.95)",
-          padding: 12,
-          titleColor: "#fff",
-          bodyColor: "#fff",
-        },
-      },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: { color: "#64748b" },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: "rgba(148, 163, 184, 0.15)" },
-          ticks: { color: "#64748b" },
-        },
-      },
-    }),
-    [showFinancialAmounts],
-  );
-
-  const weeklyChartData = useMemo(
+  const trendData = useMemo(
     () => ({
       labels: weeklySummary?.labels || [],
       datasets: [
         {
           label: "Sales",
           data: weeklySummary?.sales || [],
-          borderColor: "rgba(20, 184, 166, 1)",
-          backgroundColor: "rgba(20, 184, 166, 0.12)",
-          pointBackgroundColor: "rgba(20, 184, 166, 1)",
-          pointBorderColor: "#fff",
-          pointRadius: 3,
-          pointHoverRadius: 5,
-          tension: 0.38,
-          fill: false,
+          backgroundColor: "#02C7B0",
+          hoverBackgroundColor: "#00A896",
+          borderRadius: { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 },
+          borderSkipped: false,
+          maxBarThickness: 18,
         },
         {
           label: "Purchases",
           data: weeklySummary?.purchases || [],
-          borderColor: "rgba(59, 130, 246, 1)",
-          backgroundColor: "rgba(59, 130, 246, 0.12)",
-          pointBackgroundColor: "rgba(59, 130, 246, 1)",
-          pointBorderColor: "#fff",
-          pointRadius: 3,
-          pointHoverRadius: 5,
-          tension: 0.38,
-          fill: false,
-        },
-        {
-          label: "Received",
-          data: weeklySummary?.receivedPayments || [],
-          borderColor: "rgba(245, 158, 11, 1)",
-          backgroundColor: "rgba(245, 158, 11, 0.12)",
-          pointBackgroundColor: "rgba(245, 158, 11, 1)",
-          pointBorderColor: "#fff",
-          pointRadius: 3,
-          pointHoverRadius: 5,
-          tension: 0.38,
-          fill: false,
-        },
-        {
-          label: "Paid",
-          data: weeklySummary?.paidPayments || [],
-          borderColor: "rgba(244, 63, 94, 1)",
-          backgroundColor: "rgba(244, 63, 94, 0.12)",
-          pointBackgroundColor: "rgba(244, 63, 94, 1)",
-          pointBorderColor: "#fff",
-          pointRadius: 3,
-          pointHoverRadius: 5,
-          tension: 0.38,
-          fill: false,
+          backgroundColor: "#9A7CF8",
+          hoverBackgroundColor: "#7A5AF9",
+          borderRadius: { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 },
+          borderSkipped: false,
+          maxBarThickness: 18,
         },
       ],
     }),
-    [
-      weeklySummary?.labels,
-      weeklySummary?.sales,
-      weeklySummary?.purchases,
-      weeklySummary?.receivedPayments,
-      weeklySummary?.paidPayments,
-    ],
+    [weeklySummary?.labels, weeklySummary?.sales, weeklySummary?.purchases],
   );
 
-  const weeklyChartOptions = useMemo(
+  const trendOptions = useMemo(
     () => ({
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: {
-          position: "top",
-          labels: {
-            usePointStyle: true,
-            boxWidth: 10,
-          },
-        },
-        tooltip: {
-          enabled: showFinancialAmounts,
-          backgroundColor: "rgba(15, 23, 42, 0.95)",
-          padding: 12,
-          titleColor: "#fff",
-          bodyColor: "#fff",
-        },
+        legend: { display: false },
+        tooltip: chartTooltip(showFinancialAmounts),
       },
-      scales: {
-        x: {
-          grid: { display: false },
-          ticks: { color: "#64748b" },
-        },
-        y: {
-          beginAtZero: true,
-          grid: { color: "rgba(148, 163, 184, 0.15)" },
-          ticks: { color: "#64748b" },
-        },
-      },
+      scales: chartScales,
     }),
     [showFinancialAmounts],
   );
 
+  const rangeSales = (weeklySummary?.sales || []).reduce((sum, n) => sum + safeNumber(n), 0);
+  const rangePurchases = (weeklySummary?.purchases || []).reduce((sum, n) => sum + safeNumber(n), 0);
+
+  const kpis = [
+    { label: "Profit", value: summary?.totalProfit ?? 0, accent: "teal", Icon: TrendingUp, delta: summary?.deltas?.profit },
+    { label: "Total Receivable", value: summary?.totalReceivable ?? 0, accent: "blue", Icon: CreditCard, delta: summary?.deltas?.receivable },
+    { label: "Total Payable", value: summary?.totalPayable ?? 0, accent: "violet", Icon: TrendingDown, delta: summary?.deltas?.payable, upIsBad: true },
+    { label: "Bank Balance", value: summary?.cashBankBalance ?? 0, accent: "orange", Icon: Landmark },
+  ];
+
+  const blurClass = showFinancialAmounts ? "" : "select-none blur-sm";
+  const chartWrapClass = `h-full transition-all duration-300 ${
+    showFinancialAmounts ? "" : "scale-[0.99] opacity-70 blur-md"
+  }`;
+
+  const topList = topSelling[topBy] || [];
+  const topMax = topList.length ? Math.max(...topList.map((item) => safeNumber(item[topBy === "units" ? "units" : "revenue"])), 1) : 1;
+  const overdueTotal = overdueInvoices.reduce((sum, inv) => sum + safeNumber(inv.totalAmount), 0);
+  const invoicesPath = canViewInvoices ? "/invoices" : "/payments";
+
+  const attention = [
+    stockSummary.out > 0 && {
+      key: "out",
+      title: "Out of stock",
+      detail: `${stockSummary.out} ${stockSummary.out === 1 ? "product needs" : "products need"} restocking`,
+      to: "/product",
+      Icon: PackageX,
+      bg: "#FDECEE",
+      color: "#EE4445",
+    },
+    stockSummary.low > 0 && {
+      key: "low",
+      title: "Low stock",
+      detail: `${stockSummary.low} ${stockSummary.low === 1 ? "product is" : "products are"} running low`,
+      to: "/product",
+      Icon: Package,
+      bg: "#FDF1E4",
+      color: "#F08A1C",
+    },
+    overdueInvoices.length > 0 && {
+      key: "overdue",
+      title: "Overdue payments",
+      detail: `${overdueInvoices.length} ${overdueInvoices.length === 1 ? "invoice" : "invoices"} · Rs ${overdueTotal.toLocaleString()}`,
+      to: invoicesPath,
+      Icon: AlertCircle,
+      bg: "#E6F1FD",
+      color: "#1E7CF2",
+      money: true,
+    },
+  ].filter(Boolean);
+
+  const quickActions = [
+    { label: "New Sale", hint: "Create a sales invoice", to: "/sales?new=1", icon: ShoppingBag, bg: "#EAFAF8", color: "#087568", show: canWrite("sales") },
+    { label: "New Purchase", hint: "Order from a vendor", to: "/order?new=1", icon: ShoppingCart, bg: "#E6F1FD", color: "#1E7CF2", show: canWrite("order") },
+    { label: "Make Payment", hint: "Receive or pay money", to: "/payments?new=1", icon: Wallet, bg: "#F0E8FD", color: "#9333EA", show: true },
+    { label: "Add Product", hint: "Add to catalogue", to: "/product?new=1", icon: Package, bg: "#FDF1E4", color: "#F08A1C", show: canWrite("product") },
+  ].filter((action) => action.show);
+
+  const invoiceStatus = (status) => {
+    const key = String(status || "").toLowerCase();
+    if (key === "paid") return ["Paid", "souq-pill-green"];
+    if (key === "cancelled") return ["Cancelled", "souq-pill-gray"];
+    if (key === "partial" || key === "partially_paid") return ["Partial", "souq-pill-amber"];
+    if (key === "unpaid" || key === "overdue") return [key === "overdue" ? "Overdue" : "Unpaid", "souq-pill-red"];
+    return [status ? String(status) : "—", "souq-pill-gray"];
+  };
+
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
+    <div className="erp-dashboard flex min-h-[92vh] flex-col gap-gutter bg-souq-page p-4 sm:p-5">
       <BusinessInsightPopup
         open={Boolean(businessInsight) && !insightLoading}
         insight={businessInsight}
         onConfirm={handleInsightSeen}
         loading={insightAcknowledging}
       />
+
       {bannerLoading ? null : banner ? (
-        <div className="mb-6 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 shadow-sm">
-          <div className="flex items-start gap-3">
-            <div className="rounded-xl bg-amber-100 text-amber-700 p-2">
-              <AlertCircle className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-amber-900">
-                Subscription Reminder
-              </p>
-              <p className="text-sm text-amber-800 mt-1">{banner}</p>
-            </div>
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-card border border-[#FFC7AE] bg-souq-orange-wash px-[22px] py-3.5"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-souq-orange-tint text-souq-orange-ink">
+            <AlertCircle className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-sm font-semibold text-souq-orange-ink">Subscription Reminder</p>
+            <p className="mt-0.5 text-sm text-souq-ink-soft">{banner}</p>
           </div>
         </div>
       ) : null}
-      {/* Header Section */}
 
-      {/* <div className="relative flex flex-col gap-5 lg:flex-row lg:justify-between items-center mb-4">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-teal-300 bg-teal-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.22em] text-teal-700">
-            <Activity className="h-3.5 w-3.5" />
-            Business dashboard
-          </div>
+      {/* Quick actions: one row of four cards */}
+      <section aria-label="Quick actions" className="grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4">
+        {quickActions.map(({ label, hint, to, icon: Icon, bg, color }) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => navigate(to)}
+            className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-souq-line bg-white px-3.5 py-3 text-left transition hover:border-souq-blue focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl" style={{ background: bg, color }}>
+              <Icon size={22} strokeWidth={1.9} aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14.5px] font-semibold text-souq-ink">{label}</span>
+              <span className="block truncate text-[12.5px] text-souq-muted">{hint}</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+          </button>
+        ))}
+      </section>
 
-          <p className="mt-1 max-w-2xl text-xs leading-6 text-slate-800 sm:text-sm">
-            Here is a clean overview of what is happening today.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          onClick={() => dispatch(setShowFinancialAmounts(!showFinancialAmounts))}
-          variant="outline"
-        >
-          {showFinancialAmounts ? (
-            <>
-              <Eye className="h-4 w-4" />
-              Hide Amounts
-            </>
-          ) : (
-            <>
-              <EyeOff className="h-4 w-4" />
-              Show Amounts
-            </>
-          )}
-        </Button>
-      </div> */}
-      {/* Financial Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2  top-0 lg:grid-cols-4 gap-4 mb-4">
+      {/* KPI cards: white, corner glow, brand-coloured icon chip */}
+      <div className="grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4">
         {loading
-          ? Array.from({ length: 6 }).map((_, index) => (
-              <div
-                key={index}
-                className="rounded-lg p-5 border-2 border-slate-100 bg-white shadow-sm animate-pulse"
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className="h-4 w-24 rounded-full bg-slate-200" />
-                  <div className="h-5 w-5 rounded-md bg-slate-200" />
+          ? Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="animate-pulse rounded-card border border-souq-line bg-white p-4">
+                <div className="mb-4 flex items-center gap-2.5">
+                  <div className="h-[38px] w-[38px] rounded-xl bg-souq-divider" />
+                  <div className="h-4 w-24 rounded-full bg-souq-divider" />
                 </div>
-                <div className="h-8 w-32 rounded-full bg-slate-200" />
+                <div className="h-7 w-36 rounded-full bg-souq-divider" />
               </div>
             ))
-          : [
-              {
-                label: "Profit",
-                value: summary?.totalProfit ?? 0,
-                bg: "bg-gradient-to-tl from-violet-200 via-violet-50 to-white",
-                icon: <TrendingUp className="w-5 h-5 text-violet-900" />,
-                decoration: "bg-violet-50",
-                text: "text-violet-900",
-              },
-              {
-                label: "Total Receivable",
-                value: summary?.totalReceivable ?? 0,
-                bg: "bg-gradient-to-tl from-blue-200 via-blue-50 to-white",
-                icon: <TrendingUp className="w-5 h-5 text-blue-900" />,
-                decoration: "bg-blue-50",
-                text: "text-blue-900",
-              },
-              {
-                label: "Total Payable",
-                value: summary?.totalPayable ?? 0,
-                bg: "bg-gradient-to-tl from-rose-200 via-rose-50 to-white",
-                icon: <TrendingDown className="w-5 h-5 text-rose-900" />,
-                decoration: "bg-rose-50",
-                text: "text-rose-900",
-              },
-              {
-                label: "Bank Balance",
-                value: summary?.cashBankBalance ?? 0,
-                bg: "bg-gradient-to-tl from-amber-200 via-amber-50 to-white",
-                icon: <DollarSign className="w-5 h-5 text-amber-900" />,
-                decoration: "bg-amber-50",
-                text: "text-amber-900",
-              },
-            ].map(({ label, value, bg, icon, decoration, text }) => (
-              <div
-                key={label}
-                className={`relative overflow-hidden rounded-lg p-5 ${bg} shadow-[0_0_6px_rgba(15,23,42,0.2)] hover:shadow-[0_0_10px_rgba(15,23,42,0.2)] transition-all duration-300 transform hover:-translate-y-1`}
-              >
+          : kpis.map(({ label, value, accent, Icon, delta, upIsBad }) => {
+              const style = KPI_STYLES[accent];
+              return (
                 <div
-                  className={`absolute -top-8 -right-8 rounded-full h-[90px] w-[90px] ${decoration}`}
-                ></div>
-
-                <div className="flex items-center justify-between mb-3">
-                  <div className="text-sm font-medium text-gray-600">
+                  key={label}
+                  className="flex flex-col gap-3 rounded-card border p-4"
+                  style={{ borderColor: style.border, background: style.glow }}
+                >
+                  <div className="flex items-center gap-2.5 text-sm font-medium text-souq-ink">
+                    <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl" style={{ background: style.wash }}>
+                      <Icon size={20} strokeWidth={2.1} color={style.hex} aria-hidden="true" />
+                    </span>
                     {label}
                   </div>
-                  <span className="absolute top-3 right-3 z-10">{icon}</span>
+                  <div className="flex items-end justify-between gap-2">
+                    <div className={`text-[25px] font-semibold leading-none tracking-[-0.02em] text-souq-ink transition-all duration-300 ${blurClass}`}>
+                      <span className="mr-1 text-sm font-medium tracking-normal text-souq-muted">Rs</span>
+                      {safeNumber(value).toLocaleString()}
+                    </div>
+                    <span className="flex h-11 items-end gap-1.5" aria-hidden="true">
+                      {[14, 22, 32].map((h) => (
+                        <i key={h} className="block w-3.5 rounded-[5px]" style={{ height: h, background: style.hex + "40" }} />
+                      ))}
+                      <i className="block h-11 w-3.5 rounded-[5px]" style={{ background: "linear-gradient(180deg, " + style.hex + "99, " + style.hex + ")" }} />
+                    </span>
+                  </div>
+                  {typeof delta === "number" && (
+                    <div className="flex items-center gap-2 text-[12.5px] text-souq-muted">
+                      <span
+                        className="inline-flex items-center gap-[3px] rounded-full bg-white py-[3px] pl-1.5 pr-2 font-semibold"
+                        style={{ color: delta === 0 ? "#6B7280" : (delta > 0) !== !!upIsBad ? "#22B26B" : "#EE4445" }}
+                      >
+                        {delta > 0 ? <ArrowUp size={12} strokeWidth={2.6} aria-hidden="true" /> : delta < 0 ? <ArrowDown size={12} strokeWidth={2.6} aria-hidden="true" /> : null}
+                        {Math.abs(delta)}%
+                      </span>
+                      <span>vs last month</span>
+                    </div>
+                  )}
                 </div>
-                <div
-                  className={`text-2xl font-bold ${text} transition-all duration-300 ${
-                    showFinancialAmounts ? "" : "blur-sm select-none"
-                  }`}
-                >
-                  Rs {safeNumber(value).toLocaleString()}
-                </div>
-              </div>
-            ))}
+              );
+            })}
       </div>
-      <div className="mb-4 flex w-full flex-col gap-4 xl:flex-row">
-        <div className="w-full xl:w-[24.8%]">
-          <section className="rounded-lg bg-white p-3 pt-2 shadow-[0_0_6px_rgba(15,23,42,0.2)] backdrop-blur">
-            <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-              <div>
-                <h2 className="text-sm font-bold uppercase tracking-[0.22em] text-teal-600">
-                  Quick Actions
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Fast access to the common operational tasks.
-                </p>
-              </div>
+
+      {/* Sales & Purchases + Inventory Stock */}
+      <div className="grid grid-cols-1 gap-gutter xl:grid-cols-[2fr_1fr]">
+        <section className="souq-card !px-0 !pb-0" aria-labelledby="trend-title">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-[22px] pb-3.5">
+            <div>
+              <h2 id="trend-title" className="souq-card-title !mb-0">Sales &amp; Purchases</h2>
+              <p className="mt-0.5 text-[12.5px] text-souq-muted">Sales and purchases by selected range</p>
             </div>
-
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              {quickActions.map(({ label, path, icon: Icon, accent }) => {
-                const styles = accentStyles[accent];
-
+            <div role="group" aria-label="Chart range" className="inline-flex rounded-xl bg-souq-control p-[3px]">
+              {RANGE_OPTIONS.map((option) => {
+                const active = chartRange === option.value;
                 return (
                   <button
-                    key={label}
-                    onClick={() => navigate(path)}
-                    className={`group relative aspect-square overflow-hidden rounded-xl  ${styles.bg} border border-slate-200 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg`}
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setChartRange(option.value)}
+                    className={`min-h-[38px] rounded-[9px] px-3.5 text-[13px] transition ${
+                      active
+                        ? "bg-white font-semibold text-souq-ink shadow-[0_1px_3px_rgba(20,30,40,0.1)]"
+                        : "font-medium text-souq-muted hover:text-souq-ink"
+                    }`}
                   >
-                    {/* Left Accent Bar */}
-                    {/* <div className={`h-2 w-full rounded-l-xl ${styles.bar}`} /> */}
-
-                    {/* Card Content */}
-                    <div className="flex h-full flex-col items-center justify-center px-3 text-center">
-                      <div
-                        className={`mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-[0_0_6px_rgba(15,23,42,0.2)] ${styles.text} ring-1 ${styles.ring} transition-transform duration-300 group-hover:scale-110`}
-                      >
-                        <Icon className="h-7 w-7 stroke-[1.75]" />
-                      </div>
-
-                      <h3 className="text-sm font-semibold text-slate-800">
-                        {label}
-                      </h3>
-
-                      {/* <p className="mt-1 text-xs text-slate-500">
-                        Perform Action
-                      </p> */}
-                    </div>
+                    {option.label}
                   </button>
                 );
               })}
             </div>
-          </section>
-        </div>
-        <div className="w-full xl:flex-1">
-          <div className="grid gap-4 xl:grid-cols-2">
-            <section
-              className={`flex ${sidebarOpen ? "h-[350px]" : "h-[400px]"} flex-col rounded-lg bg-white p-3 shadow-[0_0_6px_rgba(15,23,42,0.2)] backdrop-blur`}
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-sm font-bold uppercase tracking-[0.22em] text-teal-600">
-                    Total chart
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    All-time sales, purchases, and payments
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700">
-                  Lifetime totals
-                </div>
-              </div>
-
-              <div className="relative mt-4 h-[340px] overflow-hidden rounded-lg border border-slate-100 bg-gradient-to-br from-slate-50/80 to-white/80 p-3 backdrop-blur-md">
-                {loading ? (
-                  <div className="flex h-full items-center justify-center rounded-lg bg-white/70 text-sm text-slate-500">
-                    Loading chart...
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        showFinancialAmounts
-                          ? ""
-                          : "scale-[0.99] blur-md opacity-70"
-                      }`}
-                    >
-                      <Bar data={todayChartData} options={todayChartOptions} />
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
-
-            <section
-              className={`flex ${sidebarOpen ? "h-[350px]" : "h-[400px]"} flex-col rounded-lg bg-white p-3 shadow-[0_0_6px_rgba(15,23,42,0.2)] backdrop-blur`}
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h2 className="text-sm font-bold uppercase tracking-[0.22em] text-teal-600">
-                    Weekly chart
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Sales, purchases, and payments by selected range
-                  </p>
-                </div>
-                <SelectDropdown
-                  value={chartRange}
-                  onChange={(value) => setChartRange(value)}
-                  options={[
-                    { value: "today", label: "Today" },
-                    { value: "week", label: "This Week" },
-                    { value: "month", label: "This Month" },
-                    { value: "year", label: "This Year" },
-                  ]}
-                  placeholder="Select Duration"
-                  uppercase={false}
-                  wrapperClassName="w-32"
-                  selectClassName="py-2 text-xs font-semibold text-teal-700 bg-teal-50 border-teal-100"
-                />
-              </div>
-
-              <div className="relative mt-4 h-[340px] overflow-hidden rounded-lg border border-slate-100 bg-gradient-to-br from-slate-50/80 to-white/80 p-3 backdrop-blur-md">
-                {loading || chartLoading ? (
-                  <div className="flex h-full items-center justify-center rounded-lg bg-white/70 text-sm text-slate-500">
-                    Loading weekly chart...
-                  </div>
-                ) : (
-                  <>
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        showFinancialAmounts
-                          ? ""
-                          : "scale-[0.99] blur-md opacity-70"
-                      }`}
-                    >
-                      <Line
-                        data={weeklyChartData}
-                        options={weeklyChartOptions}
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
           </div>
-        </div>
+          <div className="flex flex-wrap items-center gap-2.5 border-t border-souq-divider px-5 pb-1 pt-3.5">
+            <div className="min-w-[150px] rounded-[14px] bg-souq-teal-wash px-4 py-2.5">
+              <span className="flex items-center gap-1.5 text-xs text-souq-ink-soft">
+                <i className="h-2 w-2 rounded-full bg-[#02C7B0]" aria-hidden="true" />
+                Sales
+              </span>
+              <b className={`text-[17px] font-semibold ${blurClass}`}>Rs {rangeSales.toLocaleString()}</b>
+            </div>
+            <div className="min-w-[150px] rounded-[14px] bg-souq-violet-wash px-4 py-2.5">
+              <span className="flex items-center gap-1.5 text-xs text-souq-ink-soft">
+                <i className="h-2 w-2 rounded-full bg-[#9A7CF8]" aria-hidden="true" />
+                Purchases
+              </span>
+              <b className={`text-[17px] font-semibold ${blurClass}`}>Rs {rangePurchases.toLocaleString()}</b>
+            </div>
+          </div>
+          <div className="relative h-[240px] px-5 pb-4 pt-2">
+            {loading || chartLoading ? (
+              <div className="flex h-full items-center justify-center rounded-2xl bg-souq-subtle text-sm text-souq-muted">
+                Loading chart...
+              </div>
+            ) : (
+              <div className={chartWrapClass}>
+                <Bar data={trendData} options={trendOptions} />
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="souq-card !px-0" aria-labelledby="stock-title">
+          <div className="px-[22px] pb-1">
+            <h2 id="stock-title" className="souq-card-title !mb-0">Inventory Stock</h2>
+            <p className="mt-0.5 text-[12.5px] text-souq-muted">What you have on hand today</p>
+          </div>
+          <div className="relative mx-auto mt-3 w-full max-w-[240px] px-4">
+            <StockGauge ok={stockSummary.ok} low={stockSummary.low} out={stockSummary.out} />
+            <div className="absolute inset-x-0 bottom-1 text-center">
+              <b className="block text-[26px] font-semibold leading-none tracking-[-0.02em] text-souq-ink">
+                {safeNumber(stockSummary.totalUnits).toLocaleString()}
+              </b>
+              <small className="text-xs text-souq-muted">units in stock</small>
+            </div>
+          </div>
+          <div className="flex flex-col gap-3 px-5 pb-1 pt-3.5 text-[12.5px]">
+            {[
+              ["Well stocked", stockSummary.ok, "#22B26B"],
+              ["Low stock", stockSummary.low, "#F08A1C"],
+              ["Out of stock", stockSummary.out, "#EE4445"],
+            ].map(([label, count, color]) => (
+              <div key={label} className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-souq-ink-soft">
+                  <i className="h-2.5 w-2.5 rounded-full" style={{ background: color }} aria-hidden="true" />
+                  {label}
+                </span>
+                <b className="font-semibold text-souq-ink">
+                  {count} {count === 1 ? "product" : "products"}
+                </b>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
 
-      {/* Information Cards Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Recent Invoices */}
-        <div className="bg-white rounded-lg shadow-[0_0_6px_rgba(15,23,42,0.2)] hover:shadow-[0_0_10px_rgba(15,23,42,0.2)] p-4  transition-shadow duration-300">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-bold text-gray-800">Recent Invoices</h3>
-            <Clock className="w-5 h-5 text-teal-600" />
-          </div>
+      {/* Low stock table + Activity & Alerts */}
+      <div className="grid grid-cols-1 gap-gutter xl:grid-cols-[1.75fr_1fr]">
+        <section className="souq-card !px-0 !pb-0">
+          <CardHeader title="Low Stock Items" hint="Quantity less than 50" linkLabel="View all products" onViewAll={() => navigate("/product")} />
           {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="flex justify-between items-center p-3 bg-gray-50 rounded-lg animate-pulse"
-                >
-                  <div className="h-4 w-32 rounded-full bg-slate-200" />
-                  <div className="h-4 w-20 rounded-full bg-slate-200" />
-                </div>
-              ))}
-            </div>
-          ) : recentInvoices.length === 0 ? (
-            <div className="text-center py-8">
-              <Clipboard className="w-12 h-12 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-500">No invoices yet.</p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {sortedRecentInvoices.map((inv) => (
-                <li
-                  key={inv.id}
-                  className="flex justify-between items-center p-3 bg-gray-50 rounded-lg hover:bg-teal-50 transition-colors duration-200"
-                >
-                  <span className="text-sm font-medium text-gray-700">
-                    {inv.invoiceNumber}
-                  </span>
-                  <span className="text-sm font-semibold text-teal-600">
-                    Rs {Number(inv.totalAmount).toLocaleString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {/* Overdue Payments */}
-        <div className="bg-white rounded-lg shadow-[0_0_6px_rgba(15,23,42,0.2)] hover:shadow-[0_0_10px_rgba(15,23,42,0.2)] p-4 transition-shadow duration-300">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-lg font-bold text-gray-800">
-                Overdue Payments
-              </h3>
-              <p className="text-xs text-gray-500">
-                Overdue by more than 6 days
-              </p>
-            </div>
-            <AlertCircle className="w-5 h-5 text-red-600" />
-          </div>
-          {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="flex justify-between items-center p-3 bg-red-50 rounded-lg animate-pulse"
-                >
-                  <div className="h-4 w-32 rounded-full bg-slate-200" />
-                  <div className="h-4 w-20 rounded-full bg-slate-200" />
-                </div>
-              ))}
-            </div>
-          ) : overdueInvoices.length === 0 ? (
-            <div className="text-center py-8">
-              <CreditCard className="w-12 h-12 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-500">No overdue invoices.</p>
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {overdueInvoices.map((inv) => (
-                <li
-                  key={inv.id}
-                  className="flex justify-between items-center p-3 bg-red-50 rounded-lg hover:bg-red-100 transition-colors duration-200"
-                >
-                  <span className="text-sm font-medium text-gray-700">
-                    {inv.invoiceNumber}
-                  </span>
-                  <span className="text-sm font-semibold text-red-600">
-                    {formatDateLabel(inv.dueDate)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        {/* Low Stock Products */}
-        <div className="bg-white rounded-lg shadow-[0_0_6px_rgba(15,23,42,0.2)] hover:shadow-[0_0_10px_rgba(15,23,42,0.2)] p-4 transition-shadow duration-300">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="text-lg font-bold text-gray-800">
-                Low Stock Products
-              </h3>
-              <p className="text-xs text-gray-500">Quantity less than 50</p>
-            </div>
-            <Package className="w-5 h-5 text-amber-600" />
-          </div>
-          {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="flex justify-between items-center p-3 bg-amber-50 rounded-lg animate-pulse"
-                >
-                  <div className="h-4 w-40 rounded-full bg-slate-200" />
-                  <div className="h-4 w-20 rounded-full bg-slate-200" />
-                </div>
-              ))}
-            </div>
+            <RowSkeleton />
           ) : lowStockProducts.length === 0 ? (
-            <div className="text-center py-8">
-              <Package className="w-12 h-12 text-gray-300 mx-auto mb-2" />
-              <p className="text-sm text-gray-500">All products healthy.</p>
-            </div>
+            <EmptyState icon={Package} text="Everything is well stocked." />
           ) : (
-            <ul className="space-y-3">
-              {lowStockProducts.map((product) => (
-                <li
-                  key={product.id}
-                  className="flex justify-between items-center p-3 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors duration-200"
-                >
-                  <span className="text-sm font-medium text-gray-700">
-                    {product.product?.name || "Product"}{" "}
-                    {product.product?.company || product.product?.brand ? (
-                      <span className="text-xs text-slate-500">
-                        • {product.product?.company || product.product?.brand}
+            <div className="overflow-x-auto">
+              <div className="min-w-[520px]">
+                <div className={`${LOW_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                  <span className="text-souq-ink">Product</span>
+                  <span>Stock level</span>
+                  <span>Status</span>
+                  <span className="sr-only">Open</span>
+                </div>
+                {lowStockProducts.map((product) => {
+                  const qty = Math.max(parseInt(product.quantity, 10) || 0, 0);
+                  const outOfStock = qty <= 0;
+                  const pct = Math.min(100, Math.round((qty / LOW_STOCK_LIMIT) * 100));
+                  return (
+                    <button
+                      key={product.id}
+                      type="button"
+                      onClick={() => navigate("/product")}
+                      className={`${LOW_GRID} w-full items-center border-t border-souq-divider py-3 text-left text-[13.5px] text-souq-ink transition hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">{product.product?.name || "Product"}</span>
+                        <span className="souq-code mt-1">{product.code}</span>
                       </span>
-                    ) : null}{" "}
-                    <span className="text-xs text-slate-500">
-                      ({product.code})
+                      <span className="min-w-[130px]">
+                        <span className="text-[12.5px] text-souq-ink-soft">
+                          {qty} / {LOW_STOCK_LIMIT} {product.unit || "units"}
+                        </span>
+                        <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-souq-divider">
+                          <i
+                            className="block h-full rounded-full"
+                            style={{ width: `${Math.max(pct, 3)}%`, background: outOfStock ? "#EE4445" : "#F08A1C" }}
+                          />
+                        </span>
+                      </span>
+                      <span>
+                        <span className={`souq-pill ${outOfStock ? "souq-pill-red" : "souq-pill-amber"}`}>
+                          {outOfStock ? "Out of stock" : "Low stock"}
+                        </span>
+                      </span>
+                      <ChevronRight size={16} className="text-souq-muted" aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="souq-card !px-0 !pb-0">
+          <CardHeader title="Activity & Alerts" hint="Things that need your attention" />
+          {loading ? (
+            <RowSkeleton count={3} />
+          ) : attention.length === 0 ? (
+            <EmptyState icon={Clipboard} text="All clear." />
+          ) : (
+            attention.map(({ key, title, detail, to, Icon, bg, color, money }) => (
+              <RowLink key={key} onOpen={() => navigate(to)}>
+                <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl" style={{ background: bg, color }}>
+                  <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <b className="block text-[13.5px] font-semibold text-souq-ink">{title}</b>
+                  <small className={`block text-[12.5px] text-souq-muted ${money ? blurClass : ""}`}>{detail}</small>
+                </span>
+              </RowLink>
+            ))
+          )}
+        </section>
+      </div>
+
+      {/* Top selling, overdue, recent invoices */}
+      <div className="grid grid-cols-1 gap-gutter lg:grid-cols-3">
+        <section className="souq-card !px-0 !pb-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 px-[22px]">
+            <h2 className="souq-card-title !mb-0">Top Selling</h2>
+            <div role="group" aria-label="Rank by" className="inline-flex rounded-xl bg-souq-control p-[3px]">
+              {[["units", "Units"], ["revenue", "Revenue"]].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={topBy === value}
+                  onClick={() => setTopBy(value)}
+                  className={`min-h-[34px] rounded-[9px] px-3 text-[12.5px] transition ${
+                    topBy === value
+                      ? "bg-white font-semibold text-souq-ink shadow-[0_1px_3px_rgba(20,30,40,0.1)]"
+                      : "font-medium text-souq-muted hover:text-souq-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {loading ? (
+            <RowSkeleton />
+          ) : topList.length === 0 ? (
+            <EmptyState icon={ShoppingBag} text="No sales yet." />
+          ) : (
+            topList.map((item) => {
+              const units = safeNumber(item.units);
+              const revenue = safeNumber(item.revenue);
+              const main = topBy === "units" ? `${units.toLocaleString()} units` : `Rs ${revenue.toLocaleString()}`;
+              const side = topBy === "units" ? `Rs ${revenue.toLocaleString()}` : `${units.toLocaleString()} units`;
+              const share = Math.round((safeNumber(topBy === "units" ? item.units : item.revenue) / topMax) * 100);
+              return (
+                <div key={`${item.id}-${topBy}`} className="border-t border-souq-divider px-[22px] py-3">
+                  <div className="flex items-center justify-between gap-2 text-[13.5px]">
+                    <b className="min-w-0 truncate font-semibold text-souq-ink">{item.name || "Product"}</b>
+                    <b className={`shrink-0 font-semibold text-souq-ink ${topBy === "revenue" ? blurClass : ""}`}>{main}</b>
+                  </div>
+                  <div className="mb-2 mt-1 flex items-center justify-between gap-2 text-[12.5px] text-souq-muted">
+                    <span className="truncate">{item.company || "—"}</span>
+                    <span className={topBy === "units" ? blurClass : ""}>{side}</span>
+                  </div>
+                  <span className="block h-1.5 overflow-hidden rounded-full bg-souq-divider">
+                    <i className="block h-full rounded-full bg-souq-primary" style={{ width: `${Math.max(share, 4)}%` }} />
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </section>
+
+        <section className="souq-card !px-0 !pb-0">
+          <CardHeader
+            title="Overdue Payments"
+            hint="Overdue by more than 6 days"
+            linkLabel="Payments"
+            onViewAll={() => navigate("/payments")}
+          />
+          {loading ? (
+            <RowSkeleton />
+          ) : overdueInvoices.length === 0 ? (
+            <EmptyState icon={CreditCard} text="No overdue payments." />
+          ) : (
+            overdueInvoices.slice(0, 4).map((inv) => {
+              const late = daysLate(inv.dueDate);
+              return (
+                <RowLink key={inv.id} onOpen={canViewInvoices ? () => navigate(`/invoice/${inv.id}`) : undefined}>
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[13.5px] font-semibold text-souq-ink">
+                      {inv.customer_name || inv.invoiceNumber}
+                    </b>
+                    <span className="souq-code mt-1">{inv.invoiceNumber}</span>
+                  </span>
+                  <span className="text-right">
+                    <b className={`block text-[13.5px] font-semibold text-souq-ink ${blurClass}`}>
+                      Rs {safeNumber(inv.totalAmount).toLocaleString()}
+                    </b>
+                    <span className="souq-pill souq-pill-red mt-1">
+                      <Flame aria-hidden="true" color="#E9475D" />
+                      {late === null ? "Overdue" : `${late} ${late === 1 ? "day" : "days"} late`}
                     </span>
                   </span>
-                  <span className="text-sm font-semibold text-amber-600">
-                    {(() => {
-                      return product.quantity > 0 ? (
-                        <span>
-                          {parseInt(product.quantity, 10)} {product.unit || ""}
-                        </span>
-                      ) : (
-                        <span>Out of stock</span>
-                      );
-                    })()}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                </RowLink>
+              );
+            })
           )}
-        </div>
+        </section>
+
+        <section className="souq-card !px-0 !pb-0">
+          <CardHeader
+            title="Recent Invoices"
+            hint="Latest invoices issued"
+            linkLabel="Invoices"
+            onViewAll={canViewInvoices ? () => navigate("/invoices") : undefined}
+          />
+          {loading ? (
+            <RowSkeleton />
+          ) : latestInvoices.length === 0 ? (
+            <EmptyState icon={Clipboard} text="No invoices yet." />
+          ) : (
+            latestInvoices.map((inv) => {
+              const [statusLabel, statusClass] = invoiceStatus(inv.status);
+              return (
+                <RowLink key={inv.id} onOpen={canViewInvoices ? () => navigate(`/invoice/${inv.id}`) : undefined}>
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[13.5px] font-semibold text-souq-ink">
+                      {inv.customer_name || "Purchase bill"}
+                    </b>
+                    <span className="souq-code mt-1">{inv.invoiceNumber}</span>
+                  </span>
+                  <span className="text-right">
+                    <b className={`block text-[13.5px] font-semibold text-souq-ink ${blurClass}`}>
+                      Rs {safeNumber(inv.totalAmount).toLocaleString()}
+                    </b>
+                    <span className={`souq-pill mt-1 ${statusClass}`}>{statusLabel}</span>
+                  </span>
+                </RowLink>
+              );
+            })
+          )}
+        </section>
       </div>
     </div>
   );

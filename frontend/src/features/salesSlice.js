@@ -2,6 +2,7 @@ import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 import axiosInstance from "../lib/axios";
 import toast from "react-hot-toast";
 import { uppercasePayload } from "../lib/uppercasePayload";
+import { addOfflineMutation, canStartOfflineEntry, createOfflineRequestId, getOfflineScope, nextTemporarySaleNumber } from "../lib/offlineOutbox";
 
 const initialState = {
   getallsales: null,
@@ -14,19 +15,81 @@ const initialState = {
 
 export const CreateSales = createAsyncThunk(
   "sales/createsales",
-  async (Category, { rejectWithValue }) => {
+  async (saleData, { rejectWithValue, getState }) => {
+    const user = getState()?.auth?.user;
+    const scope = getOfflineScope(user);
+    if (!scope) return rejectWithValue("Sign in before saving a sale.");
+    const requestId = createOfflineRequestId();
+    const offlineAtSave = typeof navigator !== "undefined" && !navigator.onLine;
+    let payload = uppercasePayload(saleData, {
+      excludeKeys: ["paymentMethod", "status", "temporaryNumber", "deviceId", "realSaleAt"],
+    });
+
+    const saveToOutbox = async ({ offlineOrigin }) => {
+      let tempNo = "";
+      let finalPayload = payload;
+      let url = "sales";
+      if (offlineOrigin) {
+        tempNo = await nextTemporarySaleNumber();
+        finalPayload = {
+          ...payload,
+          temporaryNumber: tempNo,
+          deviceId: tempNo.split("-")[1],
+          realSaleAt: new Date().toISOString(),
+        };
+        url = "sales/offline-sync";
+        if (typeof finalPayload.customerId === "string" && finalPayload.customerId.toLowerCase().startsWith("offline:")) {
+          finalPayload.customerRequestId = finalPayload.customerId.slice("offline:".length).toLowerCase();
+          delete finalPayload.customerId;
+        }
+      } else {
+        tempNo = await nextTemporarySaleNumber();
+      }
+      const entry = await addOfflineMutation({
+        method: "POST",
+        url,
+        payload: finalPayload,
+        scope,
+        requestId,
+        entityType: "sale",
+        entityLabel: `Sale ${tempNo}`,
+        kind: "sale.create",
+        status: finalPayload.customerRequestId ? "blocked" : "pending",
+      });
+      return {
+        success: true,
+        offlinePending: true,
+        message: "Saved on this device - not yet on the server.",
+        temporaryNumber: tempNo,
+        outboxId: entry.id,
+        sale: { ...saleData, id: `offline:${entry.id}`, temporaryNumber: tempNo, status: "pending", source: offlineOrigin ? "offline" : "online" },
+      };
+    };
+
+    if (offlineAtSave) {
+      const permission = await canStartOfflineEntry(user);
+      if (!permission.allowed) return rejectWithValue(permission.message);
+      try { return await saveToOutbox({ offlineOrigin: true }); }
+      catch (error) { return rejectWithValue(error.message || "Could not save the sale on this device."); }
+    }
+
     try {
       const response = await axiosInstance.post(
         "sales",
-        uppercasePayload(Category, {
-          excludeKeys: ["paymentMethod", "status"],
-        }),
+        payload,
         {
           withCredentials: true,
+          silent: true,
+          headers: { "Idempotency-Key": requestId },
         },
       );
       return response.data;
     } catch (error) {
+      const status = error?.response?.status;
+      if (!error.response || status === 401 || status === 429 || status >= 500) {
+        try { return await saveToOutbox({ offlineOrigin: Boolean(user?.offlineEnabled && !user?.offlineStopNew) }); }
+        catch (storageError) { return rejectWithValue(storageError.message || "Could not save the sale on this device."); }
+      }
       return rejectWithValue(error.response?.data || "sales creation failed");
     }
   },
@@ -35,7 +98,7 @@ export const CreateSales = createAsyncThunk(
 export const gettingallSales = createAsyncThunk(
   "sales/getallsales",
   async (
-    { page = 1, pageSize = 5, sortDir = "desc" } = {},
+    { page = 1, pageSize = 1000, sortDir = "desc" } = {},
     { rejectWithValue },
   ) => {
     try {

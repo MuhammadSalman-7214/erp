@@ -94,7 +94,7 @@ export const SearchOrder = createAsyncThunk(
 export const gettingallOrder = createAsyncThunk(
   "order/getorders",
   async (
-    { page = 1, pageSize = 5, sortDir = "asc" } = {},
+    { page = 1, pageSize = 1000, sortDir = "asc" } = {},
     { rejectWithValue },
   ) => {
     try {

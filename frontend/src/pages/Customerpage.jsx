@@ -1,20 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { IoMdAdd, IoMdEye, IoMdSearch } from "react-icons/io";
-import { MdDelete, MdEdit } from "react-icons/md";
+import { Eye, Landmark, Pencil, Plus, Receipt, Search, Trash2, Users, AlertTriangle } from "lucide-react";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import ConfirmModal from "../Components/ConfirmModal";
+import CustomerRecordDrawer from "../Components/CustomerRecordDrawer";
+import DrawerPanel from "../Components/DrawerPanel";
+import KpiCard from "../Components/KpiCard";
 import { useDispatch, useSelector } from "react-redux";
 import toast from "react-hot-toast";
 import NoData from "../Components/NoData";
-import DrawerPanel from "../Components/DrawerPanel";
 import axiosInstance from "../lib/axios";
-import { validatePhoneInput, validateTextInput } from "../lib/formValidation";
-import {
-  Button,
-  ConfirmDialog,
-  Inputfield,
-  SelectDropdown,
-  Tooltip,
-} from "../UI";
+import { validateEmailInput, validatePhoneInput, validateTextInput } from "../lib/formValidation";
+import { Button } from "../UI";
 import { useRolePermissions } from "../hooks/useRolePermissions";
 import {
   createCustomer,
@@ -22,8 +19,12 @@ import {
   getAllCustomers,
   removeCustomer,
 } from "../features/customerSlice";
-import FormattedTime from "../lib/FormattedTime";
 import TablePagination from "../UI/TablePagination";
+
+const FORM_LABEL = "mb-1.5 block text-[13px] font-medium text-souq-ink";
+const FORM_FIELD =
+  "min-h-[48px] w-full rounded-xl border border-souq-line bg-white px-3.5 text-sm text-souq-ink outline-none transition placeholder:text-souq-muted focus:border-souq-teal focus:shadow-[0_0_0_3px_rgba(2,199,176,0.16)]";
+const CUSTOMER_GRID = "grid grid-cols-[minmax(180px,1.6fr)_minmax(120px,1fr)_minmax(120px,1fr)_minmax(150px,1fr)_44px] gap-3 px-[22px]";
 
 function Customerpage({ readOnly = false }) {
   const dispatch = useDispatch();
@@ -34,20 +35,22 @@ function Customerpage({ readOnly = false }) {
   const isReadOnlyMode = readOnly || checkReadOnly("customer");
   const canWrite = hasPermission("customer", "write");
   const canDelete = hasPermission("customer", "delete");
+  const canPay = hasPermission("payment", "write");
 
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [city, setCity] = useState("");
+  const [email, setEmail] = useState("");
   const [errors, setErrors] = useState({});
   const [isFormVisible, setIsFormVisible] = useState(false);
-  const [isDrawerMinimized, setIsDrawerMinimized] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerBalances, setCustomerBalances] = useState({});
   const [amountFilter, setAmountFilter] = useState("all");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const [currentPage, setCurrentPage] = useState(1);
 
   const getId = (value) => value?.id ?? value?.id ?? value;
@@ -80,12 +83,13 @@ function Customerpage({ readOnly = false }) {
     setName("");
     setPhone("");
     setAddress("");
+    setCity("");
+    setEmail("");
     setErrors({});
   };
 
   const closeForm = () => {
     setIsFormVisible(false);
-    setIsDrawerMinimized(false);
     setSelectedCustomer(null);
     resetForm();
   };
@@ -95,8 +99,9 @@ function Customerpage({ readOnly = false }) {
     setName(customer?.name || "");
     setPhone(customer?.contactInfo?.phone || "");
     setAddress(customer?.contactInfo?.address || "");
+    setCity(customer?.contactInfo?.city || "");
+    setEmail(customer?.contactInfo?.email || customer?.email || "");
     setErrors({});
-    setIsDrawerMinimized(false);
     setIsFormVisible(true);
   };
 
@@ -130,22 +135,26 @@ function Customerpage({ readOnly = false }) {
     }
 
     const phoneCheck = validateField("phone", phone, (value) =>
-      validatePhoneInput(value, { required: false }),
+      validatePhoneInput(value, { required: true }),
     );
     if (!phoneCheck.ok) {
       toast.error(phoneCheck.message);
       return;
     }
 
-    const addressCheck = validateField("address", address, (value) =>
-      validateTextInput(value, "Address", {
-        required: false,
-        maxLength: 200,
-        allowEmpty: true,
-      }),
-    );
+    const cityCheck = validateField("city", city, FIELD_RULES.city);
+    if (!cityCheck.ok) {
+      toast.error(cityCheck.message);
+      return;
+    }
+    const addressCheck = validateField("address", address, FIELD_RULES.address);
     if (!addressCheck.ok) {
       toast.error(addressCheck.message);
+      return;
+    }
+    const emailCheck = validateField("email", email, FIELD_RULES.email);
+    if (!emailCheck.ok) {
+      toast.error(emailCheck.message);
       return;
     }
 
@@ -153,17 +162,23 @@ function Customerpage({ readOnly = false }) {
       name: nameCheck.value,
       contactInfo: {
         phone: phoneCheck.value,
-        address: addressCheck.value,
+        city: cityCheck.value,
+        address: addressCheck.value || "",
+        email: emailCheck.value || "",
       },
     };
 
     setIsSubmitting(true);
     dispatch(createCustomer(customerData))
       .unwrap()
-      .then(() => {
-        toast.success("Customer added successfully");
+      .then((result) => {
+        if (result?.offlinePending) {
+          toast.success("Saved on this device; waiting to sync");
+        } else {
+          toast.success("Customer added successfully");
+          fetchCustomerBalances();
+        }
         closeForm();
-        fetchCustomerBalances();
       })
       .catch((error) => toast.error(error || "Customer add unsuccessful"))
       .finally(() => setIsSubmitting(false));
@@ -199,15 +214,19 @@ function Customerpage({ readOnly = false }) {
       return;
     }
 
-    const addressCheck = validateField("address", address, (value) =>
-      validateTextInput(value, "Address", {
-        required: false,
-        maxLength: 200,
-        allowEmpty: true,
-      }),
-    );
+    const cityCheck = validateField("city", city, FIELD_RULES.city);
+    if (!cityCheck.ok) {
+      toast.error(cityCheck.message);
+      return;
+    }
+    const addressCheck = validateField("address", address, FIELD_RULES.address);
     if (!addressCheck.ok) {
       toast.error(addressCheck.message);
+      return;
+    }
+    const emailCheck = validateField("email", email, FIELD_RULES.email);
+    if (!emailCheck.ok) {
+      toast.error(emailCheck.message);
       return;
     }
 
@@ -215,17 +234,19 @@ function Customerpage({ readOnly = false }) {
       name: nameCheck.value,
       contactInfo: {
         phone: phoneCheck.value,
-        address: addressCheck.value,
+        city: cityCheck.value || "",
+        address: addressCheck.value || "",
+        email: emailCheck.value || "",
       },
     };
 
     setIsSubmitting(true);
     dispatch(editCustomer({ customerId: getId(selectedCustomer), updatedData }))
       .unwrap()
-      .then(() => {
-        toast.success("Customer updated successfully");
+      .then((result) => {
+        toast.success(result?.offlinePending ? "Saved on this device; waiting to sync" : "Customer updated successfully");
         closeForm();
-        fetchCustomerBalances();
+        if (!result?.offlinePending) fetchCustomerBalances();
       })
       .catch(() => toast.error("Failed to update customer"))
       .finally(() => setIsSubmitting(false));
@@ -245,6 +266,24 @@ function Customerpage({ readOnly = false }) {
       })
       .catch((error) => toast.error(error || "Failed to remove customer"));
   };
+
+  const FIELD_RULES = {
+    name: (v) => validateTextInput(v, "Customer name", { required: true, minLength: 2, maxLength: 120 }),
+    phone: (v) => validatePhoneInput(v, { required: !selectedCustomer }),
+    city: (v) => validateTextInput(v, "City", { required: !selectedCustomer, maxLength: 80, allowEmpty: !!selectedCustomer }),
+    address: (v) => validateTextInput(v, "Address", { required: false, maxLength: 200, allowEmpty: true }),
+    email: (v) => (String(v || "").trim() === "" ? { ok: true, value: "" } : validateEmailInput(v)),
+  };
+  const bind = (field, value, setter) => ({
+    value,
+    onChange: (e) => {
+      setter(e.target.value);
+      validateField(field, e.target.value, FIELD_RULES[field]);
+    },
+    onBlur: (e) => validateField(field, e.target.value, FIELD_RULES[field]),
+  });
+
+  const [quickView, setQuickView] = useState(null);
 
   const handleViewCustomer = (customerId) => {
     navigate(`/customer/${customerId}`);
@@ -277,10 +316,12 @@ function Customerpage({ readOnly = false }) {
         customer.contactInfo?.phone || customer.phone || "",
       );
       const code = normalizeText(customer.customerCode);
+      const cityText = normalizeText(customer.contactInfo?.city);
 
       return (
         name.includes(normalizedQuery) ||
         code.includes(normalizedQuery) ||
+        cityText.includes(normalizedQuery) ||
         (normalizedPhoneQuery && phone.includes(normalizedPhoneQuery))
       );
     });
@@ -290,12 +331,9 @@ function Customerpage({ readOnly = false }) {
     ? displayCustomers.filter((customer) => {
         if (amountFilter === "all") return true;
         const summary = customerBalances[String(getId(customer))] || {};
-        const total = Number(summary.totalAmount || 0);
-        const paid = Number(summary.paidAmount || 0);
         const remaining = Number(summary.remainingAmount || 0);
-        if (amountFilter === "total") return total > 0;
-        if (amountFilter === "collected") return paid > 0;
-        if (amountFilter === "remaining") return remaining > 0;
+        if (amountFilter === "dues") return remaining > 0;
+        if (amountFilter === "clear") return remaining <= 0;
         return true;
       })
     : [];
@@ -310,412 +348,206 @@ function Customerpage({ readOnly = false }) {
     { total: 0, paid: 0, remaining: 0 },
   );
 
+  const customersWithDues = Object.values(customerBalances).filter((c) => Number(c.remainingAmount || 0) > 0).length;
+  const kpis = [
+    { label: "Total customers", value: pagination.totalItems || 0, accent: "teal", Icon: Users, note: "People you sell to" },
+    { label: "Outstanding balance", prefix: "Rs", value: summaryTotals.remaining, accent: "blue", Icon: Landmark, note: "customers owe you" },
+    { label: "Customers with dues", value: customersWithDues, accent: "violet", Icon: AlertTriangle, note: "with a balance due" },
+  ];
+
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Customer Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search customers by name or phone.
-                </p>
-              </div>
-            </div>
+    <div className="flex min-h-full w-full min-w-0 flex-col gap-[15px] bg-souq-page p-4 sm:p-5">
+      <section aria-label="Customer totals" className="grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-3">
+        {kpis.map((kpi) => (
+          <KpiCard key={kpi.label} {...kpi} />
+        ))}
+      </section>
 
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {filteredCustomers.length} records shown
-            </div>
-          </div>
-        </div>
+      <section aria-label="Filters" className="souq-card flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5">
+        <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+          <Search size={18} className="shrink-0 text-souq-muted" aria-hidden="true" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} maxLength={120} aria-label="Search customers" placeholder="Search by name, phone or city" className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0" />
+        </label>
+        <select aria-label="Balance filter" value={amountFilter} onChange={(e) => setAmountFilter(e.target.value)} className="min-h-[48px] flex-[0_0_180px] rounded-xl border-0 bg-souq-control px-3.5 text-sm text-souq-ink outline-none focus:shadow-[0_0_0_2px_#7A5AF9]">
+          <option value="all">All balances</option>
+          <option value="dues">With dues</option>
+          <option value="clear">No dues</option>
+        </select>
+        {isReadOnlyMode && <span className="souq-pill souq-pill-amber">Read-only mode</span>}
+      </section>
 
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
-
-            <Inputfield
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              maxLength={120}
-              placeholder="Search customer..."
-            />
-          </div>
-          <div className="flex items-end">
-            {" "}
-            <SelectDropdown
-              value={amountFilter}
-              onChange={(e) => setAmountFilter(e?.target?.value ?? e ?? "")}
-            >
-              <option value="all">All Customers</option>
-              <option value="total">Total Amount</option>
-              <option value="collected">Collected Amount</option>
-              <option value="remaining">Remaining Amount</option>
-            </SelectDropdown>
+      <section aria-label="Customers" className="souq-card !px-0 !pb-0">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All customers</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">Outstanding is what they still owe you</p>
           </div>
           {canWrite && (
-            <div className="flex items-end">
-              <Button
-                onClick={() => {
-                  openForm();
-                }}
-                variant="primary"
-              >
-                <IoMdAdd size={18} />
-                Create Customer
-              </Button>
-            </div>
+            <button type="button" onClick={() => openForm()} className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink">
+              <Plus size={18} strokeWidth={2.4} aria-hidden="true" />
+              Create customer
+            </button>
           )}
+        </div>
 
-          {isReadOnlyMode && (
-            <div className="flex items-end">
-              <div className="inline-flex h-11 items-center rounded-xl border border-amber-200 bg-amber-50 px-4 text-sm font-medium text-amber-700 shadow-sm">
-                Read-Only Mode
+        {filteredCustomers.length === 0 ? (
+          <div className="border-t border-souq-divider p-10 text-center">
+            <NoData title="No Customer Found" description="Try adjusting filters or add a new customer to get started." />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <div className="min-w-[860px]">
+              <div className={`${CUSTOMER_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                <span className="text-souq-ink">Customer</span>
+                <span>Phone</span>
+                <span>City</span>
+                <span>Outstanding balance</span>
+                <span className="sr-only">Actions</span>
               </div>
+              {filteredCustomers.map((customer) => {
+                const summary = customerBalances[String(getId(customer))] || {};
+                const remaining = Number(summary.remainingAmount || 0);
+                const items = [
+                  { label: "Quick view", icon: Eye, onClick: () => setQuickView(customer) },
+                  { label: "Open ledger", icon: Receipt, onClick: () => handleViewCustomer(getId(customer)) },
+                  canWrite && { label: "Edit customer", icon: Pencil, onClick: () => handleEditClick(customer) },
+                  canDelete && { label: "Delete customer", icon: Trash2, danger: true, onClick: () => setDeleteTarget(customer) },
+                ].filter(Boolean);
+                return (
+                  <div
+                    key={getId(customer)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={(event) => {
+                      if (event.target.closest("button, a, [role=menu]")) return;
+                      setQuickView(customer);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setQuickView(customer);
+                      }
+                    }}
+                    className={`${CUSTOMER_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                  >
+                    <span className="min-w-0">
+                      <button type="button" onClick={() => setQuickView(customer)} aria-label={`${customer.name}. Quick view`} className="block max-w-full truncate text-left font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink">
+                        {customer.name}
+                      </button>
+                      {customer.customerCode && <span className="souq-code mt-1">{customer.customerCode}</span>}
+                    </span>
+                    <span className="text-souq-ink-soft">{customer.contactInfo?.phone || "—"}</span>
+                    <span className="text-souq-ink-soft">{customer.contactInfo?.city || "—"}</span>
+                    <span className={remaining > 0 ? "font-semibold tabular-nums" : "text-souq-muted"}>{remaining > 0 ? currency(remaining) : "No dues"}</span>
+                    <RowActionsMenu label={`Actions for ${customer.name}`} items={items} />
+                  </div>
+                );
+              })}
             </div>
-          )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+          <span className="text-[12.5px] text-souq-muted">
+            {pagination.totalItems > 0
+              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} customers`
+              : "No customers yet"}
+          </span>
+          <TablePagination currentPage={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={setCurrentPage} />
         </div>
-      </div>
+      </section>
 
-      <DrawerPanel
-        open={isFormVisible && canWrite}
-        title={selectedCustomer ? "Edit Customer" : "Create Customer"}
-        onClose={closeForm}
-        isMinimized={isDrawerMinimized}
-        onToggleMinimized={() => setIsDrawerMinimized((prev) => !prev)}
-        widthClass="w-full sm:w-[420px]"
-      >
-        <div className="p-6">
-          <form
-            onSubmit={selectedCustomer ? handleEditSubmit : submitCustomer}
-            className="space-y-4"
-          >
-            <diV>
-              <label className="text-sm font-medium">Name</label>
-              <Inputfield
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setName(value);
-                  validateField("name", value, (current) =>
-                    validateTextInput(current, "Customer name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 120,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("name", e.target.value, (current) =>
-                    validateTextInput(current, "Customer name", {
-                      required: true,
-                      minLength: 2,
-                      maxLength: 120,
-                    }),
-                  )
-                }
-                placeholder="Name"
-                maxLength={120}
-                required
-              />
-              {errors.name && (
-                <p className="text-red-500 text-sm">{errors.name}</p>
-              )}
-            </diV>
-            <div>
-              <label className="text-sm font-medium">Phone</label>
-              <Inputfield
-                type="text"
-                value={phone}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setPhone(value);
-                  validateField("phone", value, (current) =>
-                    validatePhoneInput(current, { required: false }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("phone", e.target.value, (current) =>
-                    validatePhoneInput(current, { required: false }),
-                  )
-                }
-                placeholder="Phone"
-                inputMode="tel"
-                maxLength={20}
-              />
-              {errors.phone && (
-                <p className="text-red-500 text-sm">{errors.phone}</p>
-              )}
-            </div>
-            <div>
-              <label className="text-sm font-medium">Address</label>
-              <Inputfield
-                type="text"
-                value={address}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  setAddress(value);
-                  validateField("address", value, (current) =>
-                    validateTextInput(current, "Address", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  );
-                }}
-                onBlur={(e) =>
-                  validateField("address", e.target.value, (current) =>
-                    validateTextInput(current, "Address", {
-                      required: false,
-                      maxLength: 200,
-                      allowEmpty: true,
-                    }),
-                  )
-                }
-                placeholder="Address"
-                maxLength={200}
-              />
-              {errors.address && (
-                <p className="text-red-500 text-sm">{errors.address}</p>
-              )}
-            </div>
-            <Button
-              type="submit"
-              loading={isSubmitting}
-              loadingText={selectedCustomer ? "Updating..." : "Creating..."}
-              variant="primary"
-              className="w-full"
-            >
-              {selectedCustomer ? "Update Customer" : "Create Customer"}
-            </Button>
-          </form>
-        </div>
-      </DrawerPanel>
-
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          {!filteredCustomers || filteredCustomers.length === 0 ? (
-            <div className="p-10 text-center">
-              <NoData
-                title="No Customer Found"
-                description="Try adjusting filters or add a new customer to get started."
-              />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1246px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
-              >
-                <div className="flex gap-2">
-                  <table className="min-w-[1390px] w-full text-sm border-collapse">
-                    <thead className="bg-slate-50 border-b">
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold"> #</th>
-                        <th className="px-5 py-4 font-semibold">Customer</th>
-                        <th className="px-5 py-4 font-semibold">Phone</th>
-                        <th className="px-5 py-4 font-semibold">Total</th>
-                        <th className="px-5 py-4 font-semibold">Collected</th>
-                        <th className="px-5 py-4 font-semibold">Remaining</th>
-                        <th className="px-5 py-4 font-semibold">Date</th>
-                        <th
-                          className="px-5 py-4 max-w-[20px] font-semibold text-center sticky right-0 bg-slate-50 z-20"
-                          style={{
-                            boxShadow: "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                          }}
-                        >
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredCustomers.map((customer, index) => {
-                        const customerSummary =
-                          customerBalances[String(getId(customer))] || {};
-                        return (
-                          <tr
-                            key={getId(customer)}
-                            className="group border-b border-slate-100 bg-white transition-colors duration-150 hover:bg-blue-50/30"
-                          >
-                            <td className="px-5 py-4">
-                              {(currentPage - 1) * PAGE_SIZE + index + 1}
-                            </td>
-                            <td className="px-5 py-4">{customer.name}</td>
-                            <td className="px-5 py-4">
-                              {customer.contactInfo?.phone || "-"}
-                            </td>
-                            <td className="px-5 py-4 font-medium">
-                              {currency(customerSummary.totalAmount)}
-                            </td>
-                            <td className="px-5 py-4 text-emerald-700 font-medium">
-                              {currency(customerSummary.paidAmount)}
-                            </td>
-                            <td className="px-5 py-4 text-red-700 font-medium">
-                              {currency(customerSummary.remainingAmount)}
-                            </td>
-                            <td className="px-5 py-4 text-slate-600">
-                              <FormattedTime timestamp={customer.createdAt} />
-                            </td>
-                            <td
-                              className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                              style={{
-                                boxShadow:
-                                  "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                              }}
-                            >
-                              <div className="flex justify-center">
-                                <div className="flex items-center justify-center gap-2 overflow-hidden">
-                                  {canWrite && (
-                                    <Tooltip content="Edit Customer">
-                                      <Button
-                                        type="button"
-                                        onClick={() =>
-                                          handleEditClick(customer)
-                                        }
-                                        variant="info"
-                                        className="metal-btn"
-                                      >
-                                        <MdEdit size={18} />
-                                      </Button>
-                                    </Tooltip>
-                                  )}
-                                  {canDelete && (
-                                    <ConfirmDialog
-                                      title="Delete Customer"
-                                      description="Are you sure to delete this customer?"
-                                      okButtonProps={{
-                                        danger: true,
-                                        className:
-                                          "font-semibold bg-red-50 hover:bg-red-100 border border-red-100",
-                                      }}
-                                      cancelButtonProps={{
-                                        className: "font-medium",
-                                      }}
-                                      onConfirm={() =>
-                                        handleRemove(getId(customer))
-                                      }
-                                    >
-                                      <Tooltip content="Delete Customer">
-                                        <Button
-                                          type="button"
-                                          variant="danger"
-                                          className="metal-btn"
-                                        >
-                                          <MdDelete size={18} />
-                                        </Button>
-                                      </Tooltip>
-                                    </ConfirmDialog>
-                                  )}
-                                  <Tooltip content="Customer Details">
-                                    <Button
-                                      type="button"
-                                      onClick={() =>
-                                        handleViewCustomer(getId(customer))
-                                      }
-                                      variant="emerald"
-                                      className="metal-btn"
-                                    >
-                                      <IoMdEye size={18} />
-                                    </Button>
-                                  </Tooltip>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="sticky bottom-0 z-20 bg-slate-50 border-t-2 border-slate-200 text-sm font-semibold text-slate-700">
-                        <td
-                          className="px-5 py-4 text-md text-teal-800"
-                          colSpan={2}
-                        >
-                          <div className="flex flex-col gap-1">
-                            <span className="font-bold uppercase">
-                              Grand Total
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-teal-700/80">
-                              Customer Overview - {pagination.totalItems || 0}{" "}
-                              Customers
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-emerald-200 bg-emerald-50/90 px-3 py-1 text-base font-bold text-emerald-800 shadow-sm">
-                              {currency(summaryTotals.total)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-emerald-700/80">
-                              Total Sale
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4">
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-violet-200 bg-violet-50/90 px-3 py-1 text-base font-bold text-violet-800 shadow-sm">
-                              {currency(summaryTotals.paid)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-violet-700/80">
-                              Collected
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-5 py-4" colSpan={2}>
-                          <div className="flex flex-col gap-1">
-                            <span className="inline-flex w-fit items-center rounded-full border border-amber-200 bg-amber-50/90 px-3 py-1 text-base font-bold text-amber-800 shadow-sm">
-                              {currency(summaryTotals.remaining)}
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-amber-700/80">
-                              Remaining
-                            </span>
-                          </div>
-                        </td>
-
-                        <td
-                          className="sticky right-0 z-20 px-8 py-4 bg-gray-50/80 text-center text-white"
-                          style={{
-                            boxShadow:
-                              "inset 8px 0 16px -8px rgba(166, 174, 192, 0.45)",
-                          }}
-                        >
-                          <div className="flex flex-col gap-1">
-                            <span className="text-sm font-semibold text-emerald-700/80">
-                              Summary
-                            </span>
-                            <span className="text-xs font-medium uppercase tracking-[0.2em] text-slate-400">
-                              Actions
-                            </span>
-                          </div>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+      {canWrite && (
+        <DrawerPanel
+          open={isFormVisible}
+          title={selectedCustomer ? "Edit customer" : "Create customer"}
+          subtitle="Who you sell to and how to reach them"
+          onClose={closeForm}
+          showMinimize={false}
+          bodyClassName="flex flex-col"
+        >
+          <form onSubmit={selectedCustomer ? handleEditSubmit : submitCustomer} className="flex min-h-0 flex-1 flex-col">
+            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+              <div>
+                <label htmlFor="cu-name" className={FORM_LABEL}>Name <span className="text-[#EE4445]">*</span></label>
+                <input id="cu-name" type="text" className={FORM_FIELD} maxLength={120} required {...bind("name", name, setName)} />
+                {errors.name && <p className="souq-field-error">{errors.name}</p>}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cu-phone" className={FORM_LABEL}>Phone {!selectedCustomer && <span className="text-[#EE4445]">*</span>}</label>
+                  <input id="cu-phone" type="text" inputMode="tel" className={FORM_FIELD} maxLength={20} required={!selectedCustomer} placeholder="03xx xxxxxxx" {...bind("phone", phone, setPhone)} />
+                  {errors.phone && <p className="souq-field-error">{errors.phone}</p>}
+                </div>
+                <div>
+                  <label htmlFor="cu-city" className={FORM_LABEL}>City {!selectedCustomer && <span className="text-[#EE4445]">*</span>}</label>
+                  <input id="cu-city" type="text" className={FORM_FIELD} maxLength={80} required={!selectedCustomer} {...bind("city", city, setCity)} />
+                  {errors.city && <p className="souq-field-error">{errors.city}</p>}
                 </div>
               </div>
+              <div>
+                <label htmlFor="cu-address" className={FORM_LABEL}>Address <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <textarea id="cu-address" rows={3} className={`${FORM_FIELD} py-3`} maxLength={200} {...bind("address", address, setAddress)} />
+                {errors.address && <p className="souq-field-error">{errors.address}</p>}
+              </div>
+              <div>
+                <label htmlFor="cu-email" className={FORM_LABEL}>Email <span className="font-normal text-souq-muted">(Optional)</span></label>
+                <input id="cu-email" type="email" className={FORM_FIELD} maxLength={254} {...bind("email", email, setEmail)} />
+                {errors.email && <p className="souq-field-error">{errors.email}</p>}
+              </div>
             </div>
-          )}
-        </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
+            <div className="flex gap-3 border-t border-souq-divider px-6 py-4">
+              <button type="button" onClick={closeForm} className="min-h-[48px] flex-1 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">Cancel</button>
+              <Button type="submit" loading={isSubmitting} loadingText={selectedCustomer ? "Updating..." : "Creating..."} variant="primary" size="lg" className="flex-1">
+                {selectedCustomer ? "Update customer" : "Create customer"}
+              </Button>
+            </div>
+          </form>
+        </DrawerPanel>
+      )}
+
+      <CustomerRecordDrawer
+        open={Boolean(quickView)}
+        customer={quickView}
+        summary={quickView ? customerBalances[String(getId(quickView))] : null}
+        onClose={() => setQuickView(null)}
+        onEdit={
+          canWrite && !isReadOnlyMode
+            ? () => {
+                const target = quickView;
+                setQuickView(null);
+                openForm(target);
+              }
+            : undefined
+        }
+        onOpenFull={() => {
+          const id = getId(quickView);
+          setQuickView(null);
+          handleViewCustomer(id);
+        }}
+        onPay={
+          canPay
+            ? () => {
+                const target = quickView;
+                const due = Number(customerBalances[String(getId(target))]?.remainingAmount || 0);
+                const params = new URLSearchParams({ new: "1", party: "customer", partyId: String(getId(target)), partyName: target?.name || "" });
+                if (due > 0) params.set("amount", String(due));
+                navigate(`/payments?${params.toString()}`);
+              }
+            : undefined
+        }
+      />
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete this customer?"
+        description={`This permanently removes “${deleteTarget?.name}”. This can't be undone.`}
+        confirmText="Delete customer"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          handleRemove(getId(target));
+        }}
       />
     </div>
   );

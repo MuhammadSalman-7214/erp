@@ -6,7 +6,6 @@ import { toast } from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import NoData from "../Components/NoData";
 import { TableSkeleton } from "../Components/LoadingSkeletons";
-import DateSortHeader from "../Components/DateSortHeader";
 import {
   formatDateLabel,
   formatDateTimeLabel,
@@ -17,12 +16,26 @@ import {
   buildInvoicePrintHtml,
   combineInvoicePagesHtml,
 } from "../lib/invoicePrintTemplate";
-import { Button, Inputfield, SelectDropdown, Tooltip } from "../UI";
+import { Button } from "../UI";
 import { CgSoftwareDownload } from "react-icons/cg";
 import { PiInvoiceBold } from "react-icons/pi";
 import { useCompanyBranding } from "../hooks/useCompanyBranding";
-import { useSelector } from "react-redux";
 import TablePagination from "../UI/TablePagination";
+import RowActionsMenu from "../Components/RowActionsMenu";
+import KpiCard from "../Components/KpiCard";
+import InvoiceViewDrawer from "../Components/InvoiceViewDrawer";
+import { Eye, FileText, Landmark, Users, Wallet } from "lucide-react";
+
+const INVOICE_GRID =
+  "grid grid-cols-[minmax(120px,1fr)_96px_minmax(140px,1.3fr)_104px_110px_110px_110px_110px_44px] gap-3 px-[22px]";
+const INVOICE_STATUS_PILL = {
+  draft: "souq-pill-gray",
+  sent: "souq-pill-blue",
+  paid: "souq-pill-green",
+  partial: "souq-pill-amber",
+  overdue: "souq-pill-red",
+  cancelled: "souq-pill-gray",
+};
 
 function InvoicesPage() {
   const companyBranding = useCompanyBranding();
@@ -35,23 +48,26 @@ function InvoicesPage() {
     totalPages: 1,
   });
   const [currentPage, setCurrentPage] = useState(1);
-  const PAGE_SIZE = 5;
+  const PAGE_SIZE = 1000;
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [summary, setSummary] = useState(null);
   const [dueDateSort, setDueDateSort] = useState("asc");
+  const [viewInvoiceId, setViewInvoiceId] = useState(null);
   const [showBillModal, setShowBillModal] = useState(false);
   const [billInvoice, setBillInvoice] = useState(null);
   const [receivedAmount, setReceivedAmount] = useState(0);
   const [remainingAmount, setRemainingAmount] = useState(0);
-  const { sidebarOpen } = useSelector((state) => state.sidebar);
 
   const fetchInvoices = async (page = currentPage) => {
     setLoading(true);
     try {
       const res = await axiosInstance.get("/invoice/", {
-        params: { page, pageSize: PAGE_SIZE, sortDir: dueDateSort },
+        params: { page, pageSize: PAGE_SIZE, sortDir: dueDateSort, status: statusFilter },
       });
+      setSummary(res.data.summary || null);
       setInvoices(res.data.data || []);
       setPagination(
         res.data.pagination || {
@@ -71,11 +87,11 @@ function InvoicesPage() {
 
   useEffect(() => {
     fetchInvoices(currentPage);
-  }, [currentPage, dueDateSort]);
+  }, [currentPage, dueDateSort, statusFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [query, typeFilter]);
+  }, [query, typeFilter, statusFilter]);
 
   useEffect(() => {
     const fetchInvoicePayments = async () => {
@@ -372,282 +388,191 @@ function InvoicesPage() {
     [displayInvoices, dueDateSort],
   );
   return (
-    <div className="min-h-[92vh] bg-[radial-gradient(circle_at_top,_rgba(45,212,191,0.14),_transparent_34%),linear-gradient(180deg,_#f8fafc_0%,_#f1f5f9_100%)] p-4">
-      <div className="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 sm:px-5">
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-3">
-              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700 ring-1 ring-teal-100">
-                <IoMdSearch className="text-lg" />
-              </span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-800">
-                  Invoice Filters
-                </h2>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  Search invoice by invoice, type, party, or status.
-                </p>
-              </div>
-            </div>
-
-            <div className="inline-flex w-fit items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-sm">
-              <span className="wave-dot">
-                <span className="wave ripple-1"></span>
-                <span className="wave ripple-2"></span>
-              </span>{" "}
-              {sortedInvoices.length} records shown
-            </div>
-          </div>
+    <div className="min-h-[92vh] bg-souq-page p-4 sm:p-5">
+      {summary && (
+        <div className="mb-[15px] grid grid-cols-1 gap-gutter sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard label="Total invoices" value={summary.totalInvoices} accent="teal" Icon={FileText} delta={summary.deltas?.totalInvoices} />
+          <KpiCard label="Invoiced amount" prefix="Rs" value={summary.invoicedAmount} accent="blue" Icon={Landmark} delta={summary.deltas?.invoicedAmount} />
+          <KpiCard label="To pay vendors" prefix="Rs" value={summary.toPayVendors} accent="violet" Icon={Wallet} delta={summary.deltas?.toPayVendors} upIsBad />
+          <KpiCard label="To receive from customers" prefix="Rs" value={summary.toReceiveCustomers} accent="orange" Icon={Users} delta={summary.deltas?.toReceiveCustomers} />
         </div>
+      )}
 
-        <div className="grid gap-3 p-4 lg:grid-cols-[minmax(0,1.6fr)_auto_auto_auto]">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-slate-600">Search</label>
+      <section aria-label="Filters" className="souq-card mb-[15px] flex flex-wrap items-center gap-2.5 !px-3.5 !py-2.5">
+        <label className="flex min-h-[48px] min-w-[220px] flex-[2_1_320px] items-center gap-2.5 rounded-xl bg-souq-control px-3.5 focus-within:shadow-[0_0_0_2px_#7A5AF9]">
+          <IoMdSearch className="shrink-0 text-lg text-souq-muted" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search invoices"
+            placeholder="Search by invoice, party or status"
+            className="min-w-0 flex-1 border-0 bg-transparent text-sm text-souq-ink outline-none placeholder:text-souq-muted focus:ring-0"
+          />
+        </label>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Invoice status"
+          className="min-h-[48px] flex-[0_0_150px] rounded-xl border-0 bg-souq-control px-3.5 text-sm text-souq-ink outline-none focus:shadow-[0_0_0_2px_#7A5AF9]"
+        >
+          <option value="all">All status</option>
+          <option value="draft">Draft</option>
+          <option value="sent">Sent</option>
+          <option value="partial">Partial</option>
+          <option value="paid">Paid</option>
+          <option value="overdue">Overdue</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+        <select
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          aria-label="Invoice type"
+          className="min-h-[48px] flex-[0_0_170px] rounded-xl border-0 bg-souq-control px-3.5 text-sm text-souq-ink outline-none focus:shadow-[0_0_0_2px_#7A5AF9]"
+        >
+          <option value="all">All types</option>
+          <option value="sale">Sale</option>
+          <option value="purchase">Purchase</option>
+        </select>
+      </section>
 
-            <Inputfield
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by invoice, party or status..."
-            />
-          </div>
-
-          <div className="flex items-end">
-            <SelectDropdown
-              value={typeFilter}
-              onChange={(value) => setTypeFilter(value)}
-              className="w-full md:w-56"
-              options={[
-                { value: "all", label: "All Types" },
-                { value: "sale", label: "Sale" },
-                { value: "purchase", label: "Purchase" },
-              ]}
-            />
-          </div>
-
-          <div className="flex items-end">
-            <Button
-              onClick={() => navigate("/createInvoice")}
-              variant="primary"
-            >
-              <IoMdAdd size={18} />
-              Create Invoice
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="mt-4">
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-          {loading ? (
-            <TableSkeleton rows={5} showFilters={false} />
-          ) : sortedInvoices.length === 0 ? (
-            <div className="p-10 text-center">
-              <NoData
-                title="No Invoice Found"
-                description="Try adjusting filters or add a new invoice to get started."
-              />
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <div
-                className={`max-h-[56vh] overflow-y-auto w-full ${!sidebarOpen ? "max-w-[310px] mobileL:max-w-[330px] tab:max-w-[680px] laptop:max-w-[1424px] laptopL:max-w-[1550px] laptop4k:max-w-full" : "max-w-[220px] mobileL:max-w-[160px] tab:max-w-[480px] laptop:max-w-[1030px] laptopL:max-w-[1245px] laptop4k:max-w-full"}  mx-auto overflow-x-auto relative`}
+      <section aria-label="Invoices" className="souq-card !px-0 !pb-0">
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3 px-[22px]">
+          <div>
+            <h2 className="text-base font-semibold leading-[22px] text-souq-ink">All invoices</h2>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">
+              {pagination.totalItems || sortedInvoices.length} invoices ·{" "}
+              <button
+                type="button"
+                onClick={() => setDueDateSort((prev) => (prev === "asc" ? "desc" : "asc"))}
+                className="font-semibold text-souq-blue-ink hover:underline"
+                aria-label="Toggle due date order"
               >
-                <div className="flex gap-2">
-                  <table className="w-full text-sm border-collapse">
-                    <thead>
-                      <tr className="sticky top-0 z-20 border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
-                        <th className="px-5 py-4 font-semibold">#</th>
-                        <th className="px-5 py-4 font-semibold">Invoice</th>
-                        <th className="px-5 py-4 font-semibold">Type</th>
-                        <th className="px-5 py-4 font-semibold">Party</th>
-                        <th className="px-5 py-4 font-semibold">Amount</th>
-                        <th className="px-5 py-4 font-semibold">Status</th>
-                        <th className="px-5 py-4 font-semibold">
-                          <DateSortHeader
-                            label="Due Date"
-                            direction={dueDateSort}
-                            onToggle={() =>
-                              setDueDateSort((prev) =>
-                                prev === "asc" ? "desc" : "asc",
-                              )
-                            }
-                          />
-                        </th>
-                        <th className="px-5 py-4 font-semibold text-center sticky right-0 bg-slate-50 z-20">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-
-                    <tbody>
-                      {sortedInvoices.map((inv, index) => (
-                        <tr
-                          key={inv.id}
-                          className="border-b last:border-b-0 hover:bg-slate-50 transition"
-                        >
-                          <td className="px-5 py-4 text-slate-500">
-                            {(currentPage - 1) * PAGE_SIZE + index + 1}
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <div className="font-medium text-slate-800">
-                              {inv.invoiceNumber}
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-4 text-slate-700 capitalize">
-                            {normalizeInvoiceType(inv) ||
-                              inv.invoiceType ||
-                              "-"}
-                          </td>
-
-                          <td className="px-5 py-4 text-slate-700">
-                            {normalizeInvoiceType(inv) === "purchase"
-                              ? inv.vendor?.name || "-"
-                              : inv.customerId?.name ||
-                                inv.customer?.name ||
-                                "-"}
-                          </td>
-
-                          <td className="px-5 py-4 font-semibold text-slate-800">
-                            Rs {inv.totalAmount.toLocaleString()}
-                          </td>
-
-                          <td className="px-4 py-4 whitespace-nowrap">
-                            {(() => {
-                              const map = {
-                                draft:
-                                  "bg-gray-50 text-gray-700 border-gray-200",
-                                sent: "bg-blue-50 text-blue-700 border-blue-200",
-                                paid: "bg-green-50 text-green-700 border-green-200",
-                                overdue:
-                                  "bg-red-50 text-red-700 border-red-200",
-                                cancelled:
-                                  "bg-yellow-50 text-yellow-700 border-yellow-200",
-                              };
-                              const dot = {
-                                draft: "bg-gray-400",
-                                sent: "bg-blue-500",
-                                paid: "bg-green-400",
-                                overdue: "bg-red-400",
-                                cancelled: "bg-yellow-500",
-                              };
-                              return (
-                                <span
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border capitalize ${map[inv.status] || "bg-slate-100 text-slate-600 border-slate-200"}`}
-                                >
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full ${dot[inv.status] || "bg-slate-400"}`}
-                                  />
-                                  {inv.status}
-                                </span>
-                              );
-                            })()}
-                          </td>
-
-                          <td className="px-5 py-4 text-slate-600">
-                            {formatDateLabel(inv.dueDate)}
-                          </td>
-
-                          <td
-                            className="px-4 py-4 sticky right-0 z-10 bg-gray-50/80 text-center transition-colors duration-150"
-                            style={{
-                              boxShadow:
-                                "inset 8px 0 16px -8px rgba(0,0,0,0.08)",
-                            }}
-                          >
-                            <div className="flex justify-center">
-                              <div className="flex items-center justify-center gap-2 overflow-hidden">
-                                {/* <ConfirmDialog
-                            title={
-                              <div className="flex flex-col gap-1 max-w-xs">
-                                <span className="font-semibold text-red-600 text-sm">
-                                  Confirm Invoice Deletion
-                                </span>
-                                <span className="text-xs text-gray-600 leading-snug">
-                                  This action will permanently delete this
-                                  invoice and all related payment and ledger
-                                  records. This operation cannot be undone.
-                                </span>
-                              </div>
-                            }
-                            okText="Yes, Delete Invoice"
-                            cancelText="Cancel"
-                            okButtonProps={{
-                              danger: true,
-                              className: "font-semibold",
-                            }}
-                            cancelButtonProps={{
-                              className: "font-medium",
-                            }}
-                            placement="topRight"
-                            onConfirm={() => deleteInvoice(inv.id)}
-                          >
-                            <Button
-                              className=" h-9 w-9 !p-0 rounded-lg"
-                              variant="danger"
-                              title="Delete Invoice"
-                            >
-                              <MdDelete size={18} />
-                            </Button>
-                          </ConfirmDialog> */}
-                                <Tooltip content="Edit Sale">
-                                  <Button
-                                    type="button"
-                                    onClick={() =>
-                                      navigate(`/editInvoice/${inv.id}`)
-                                    }
-                                    variant="info"
-                                    size="sm"
-                                    className="metal-btn"
-                                  >
-                                    <MdEdit size={16} />
-                                  </Button>
-                                </Tooltip>
-                                <Tooltip content="Print Invoice">
-                                  <Button
-                                    type="button"
-                                    onClick={() => openInvoicePreview(inv)}
-                                    variant="orange"
-                                    size="sm"
-                                    className="metal-btn"
-                                  >
-                                    <PiInvoiceBold size={16} />
-                                  </Button>
-                                </Tooltip>
-                                <Tooltip content="Download Invoice">
-                                  <Button
-                                    type="button"
-                                    onClick={() => downloadInvoice(inv)}
-                                    variant="violet"
-                                    size="sm"
-                                    className="metal-btn"
-                                  >
-                                    <CgSoftwareDownload size={18} />
-                                  </Button>
-                                </Tooltip>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+                {dueDateSort === "asc" ? "earliest due first" : "latest due first"}
+              </button>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/createInvoice")}
+            className="flex min-h-[46px] items-center gap-2 rounded-xl bg-souq-primary px-5 text-sm font-semibold text-souq-on-brand transition hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-souq-blue-ink"
+          >
+            <IoMdAdd size={18} aria-hidden="true" /> Create invoice
+          </button>
         </div>
-      </div>
-      <TablePagination
-        currentPage={pagination.page}
-        totalPages={pagination.totalPages}
-        totalItems={pagination.totalItems}
-        pageSize={pagination.pageSize}
-        onPageChange={setCurrentPage}
-      />
+
+        {loading ? (
+          <div className="border-t border-souq-divider"><TableSkeleton rows={5} showFilters={false} /></div>
+        ) : sortedInvoices.length === 0 ? (
+          <div className="border-t border-souq-divider p-10">
+            <NoData title="No Invoice Found" description="Try adjusting filters or add a new invoice to get started." />
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <div className="min-w-[1020px]">
+              <div className={`${INVOICE_GRID} bg-souq-subtle py-[9px] text-[11.5px] font-semibold uppercase leading-4 tracking-[0.06em] text-souq-muted`}>
+                <span>Invoice</span>
+                <span>Type</span>
+                <span>Party</span>
+                <span>Issued</span>
+                <span>Status</span>
+                <span className="text-right">Total</span>
+                <span className="text-right">Paid</span>
+                <span className="text-right">Due</span>
+                <span className="sr-only">Actions</span>
+              </div>
+              {sortedInvoices.map((inv) => {
+                const kind = normalizeInvoiceType(inv) || inv.invoiceType || "-";
+                const party =
+                  kind === "purchase" ? inv.vendor?.name : inv.customerId?.name || inv.customer?.name;
+                return (
+                  <div
+                    key={inv.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`View details for ${inv.invoiceNumber}`}
+                    onClick={(event) => {
+                      if (event.target.closest("button, a, [role=menu]")) return;
+                      setViewInvoiceId(inv.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        setViewInvoiceId(inv.id);
+                      }
+                    }}
+                    className={`${INVOICE_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
+                  >
+                    <span className="min-w-0"><span className="souq-code">{inv.invoiceNumber}</span></span>
+                    <span><span className={`souq-pill ${kind === "purchase" ? "souq-pill-purple" : "souq-pill-blue"} capitalize`}>{kind}</span></span>
+                    <span className="min-w-0 truncate font-semibold">{party || "-"}</span>
+                    <span className="text-souq-ink-soft">{formatDateLabel(inv.issueDate || inv.createdAt)}</span>
+                    <span><span className={`souq-pill ${INVOICE_STATUS_PILL[inv.status] || "souq-pill-gray"} capitalize`}>{inv.status || "-"}</span></span>
+                    <span className="text-right font-semibold tabular-nums">Rs {Number(inv.totalAmount || 0).toLocaleString()}</span>
+                    <span className="text-right tabular-nums text-souq-ink-soft">{Number(inv.paidAmount) > 0 ? `Rs ${Number(inv.paidAmount).toLocaleString()}` : "—"}</span>
+                    <span className="text-right tabular-nums text-souq-ink-soft">{Number(inv.dueAmount) > 0 ? `Rs ${Number(inv.dueAmount).toLocaleString()}` : "—"}</span>
+                    <RowActionsMenu
+                      label={`Actions for ${inv.invoiceNumber}`}
+                      items={[
+                        { label: "View details", icon: Eye, onClick: () => setViewInvoiceId(inv.id) },
+                        { label: "Edit invoice", icon: MdEdit, onClick: () => navigate(`/editInvoice/${inv.id}`) },
+                        { label: "Print invoice", icon: PiInvoiceBold, onClick: () => openInvoicePreview(inv) },
+                        { label: "Download invoice", icon: CgSoftwareDownload, onClick: () => downloadInvoice(inv) },
+                      ]}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
+          <span className="text-[12.5px] text-souq-muted">
+            {pagination.totalItems > 0
+              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} invoices`
+              : "No invoices yet"}
+          </span>
+          <TablePagination
+            currentPage={pagination.page}
+            totalPages={pagination.totalPages}
+            totalItems={pagination.totalItems}
+            pageSize={pagination.pageSize}
+            onPageChange={setCurrentPage}
+          />
+        </div>
+      </section>
+      {(() => {
+        const viewed = invoices.find((inv) => inv.id === viewInvoiceId) || null;
+        return (
+          <InvoiceViewDrawer
+            invoice={viewed}
+            kind={viewed ? normalizeInvoiceType(viewed) : undefined}
+            open={viewInvoiceId !== null}
+            onClose={() => setViewInvoiceId(null)}
+            onEdit={(inv) => navigate(`/editInvoice/${inv.id}`)}
+            onPrint={(inv) => {
+              setViewInvoiceId(null);
+              openInvoicePreview(inv);
+            }}
+            onDownload={downloadInvoice}
+            onPay={(inv) => {
+              const purchase = normalizeInvoiceType(inv) === "purchase";
+              const party = purchase ? inv.vendor : inv.customerId;
+              const params = new URLSearchParams({ new: "1", invoice: String(inv.id) });
+              // Only a saved customer or vendor can be preselected; a walk-in has no record.
+              if (party?.id) {
+                params.set("party", purchase ? "vendor" : "customer");
+                params.set("partyId", String(party.id));
+                params.set("partyName", party.name || "");
+                const due = Number(inv.dueAmount ?? 0);
+                if (due > 0) params.set("amount", String(due));
+              }
+              navigate(`/payments?${params.toString()}`);
+            }}
+          />
+        );
+      })()}
       {showBillModal && billInvoice && (
         <>
           <div
@@ -935,6 +860,13 @@ function InvoicesPage() {
                     Print Gate Pass
                   </Button>
                 )}
+                <Button
+                  type="button"
+                  onClick={() => downloadInvoice(billInvoice)}
+                  variant="outline"
+                >
+                  Download Bill
+                </Button>
               </div>
             </div>
           </div>

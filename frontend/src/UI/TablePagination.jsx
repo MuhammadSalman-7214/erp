@@ -1,7 +1,12 @@
 import React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
-export default function TablePagination({
+// Pages now list every record at once, so there are no page buttons to show.
+export default function TablePagination() {
+  return null;
+}
+
+export function PagedTablePagination({
   currentPage,
   totalPages,
   onPageChange,
