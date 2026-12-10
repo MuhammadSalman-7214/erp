@@ -438,9 +438,11 @@ function StockTransaction({ readOnly = false }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
           <span className="text-[12.5px] text-souq-muted">
-            {pagination.totalItems > 0
-              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} records`
-              : "No transactions yet"}
+            {sortedStock.length > 0
+              ? `Showing ${sortedStock.length} records`
+              : pagination.totalItems > 0
+                ? "Nothing matches these filters"
+                : "No transactions yet"}
           </span>
           <TablePagination
             currentPage={pagination.page}

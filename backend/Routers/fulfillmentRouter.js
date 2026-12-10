@@ -6,6 +6,7 @@ const { authmiddleware, checkPermission } = require("../middleware/Authmiddlewar
 const { idParam, createFulfillmentBody, confirmPickBody } = require("../validation/schemas");
 const {
   createFulfillment,
+  getSaleSources,
   getFulfillments,
   getFulfillmentById,
   confirmPickLine,
@@ -26,6 +27,12 @@ router.post(
   checkPermission("fulfillment", "write"),
   validateRequest({ body: createFulfillmentBody }),
   createFulfillment,
+);
+router.get(
+  "/sources/:saleId",
+  checkPermission("fulfillment", "read"),
+  validateRequest({ params: idParam("saleId") }),
+  getSaleSources,
 );
 router.get(
   "/:id",

@@ -220,7 +220,43 @@ describe("receiving workflow + scan verification", () => {
     expect((await stock(product.codeId)).sellable).toBe(4);
   });
 
-  test("over-receipt needs explicit confirmation", async () => {
+  test("a line can be split across conditions and stays open until the receipt is completed", async () => {
+    const product = await makeProduct("Split Widget");
+    const orderId = await makeOrder(product.codeId, 10);
+    const created = await call(receiving.createReceipt, { body: { orderId, warehouseId } });
+    const receiptId = created.body.receipt.id;
+    const firstLineId = created.body.lines[0].id;
+
+    // 7 accepted: the line is split, 3 remain pending.
+    const accepted = await call(receiving.updateReceiptLine, {
+      params: { receiptId, lineId: firstLineId },
+      body: { receivedQty: 7, condition: "ACCEPTED", locationId: binA, scannedCode: product.code },
+    });
+    expect(accepted.status).toBe(200);
+    const pending = accepted.body.lines.filter((l) => l.condition_status === "PENDING");
+    expect(pending).toHaveLength(1);
+    expect(Number(pending[0].expected_qty)).toBe(3);
+
+    // The remaining 3 are damaged.
+    const damaged = await call(receiving.updateReceiptLine, {
+      params: { receiptId, lineId: pending[0].id },
+      body: { receivedQty: 3, condition: "DAMAGED", scannedCode: product.code },
+    });
+    expect(damaged.status).toBe(200);
+    expect(damaged.body.lines.filter((l) => l.condition_status === "PENDING")).toHaveLength(0);
+
+    // Nothing is final before completion: the order is untouched.
+    const before = await query("SELECT status FROM orders WHERE id = ?", [orderId]);
+    expect(before[0].status).not.toBe("delivered");
+
+    const done = await call(receiving.completeReceipt, { params: { id: receiptId } });
+    expect(done.status).toBe(200);
+    expect((await stock(product.codeId)).sellable).toBe(7);
+    const after = await query("SELECT status FROM orders WHERE id = ?", [orderId]);
+    expect(after[0].status).toBe("partially_received");
+  });
+
+  test("receiving more than what is expected is rejected", async () => {
     const product = await makeProduct("Over Widget");
     const orderId = await makeOrder(product.codeId, 5);
     const created = await call(receiving.createReceipt, { body: { orderId, warehouseId } });
@@ -228,15 +264,14 @@ describe("receiving workflow + scan verification", () => {
     const body = { receivedQty: 8, condition: "ACCEPTED", locationId: binA, scannedCode: product.code };
 
     const first = await call(receiving.updateReceiptLine, { params, body });
-    expect(first.status).toBe(409);
+    expect(first.status).toBe(400);
     expect(first.body.overReceived).toBe(true);
+    expect((await stock(product.codeId)).sellable).toBe(0);
 
-    const confirmed = await call(receiving.updateReceiptLine, {
-      params,
-      body: { ...body, confirmOverReceipt: true },
-    });
-    expect(confirmed.status).toBe(200);
-    expect((await stock(product.codeId)).sellable).toBe(8);
+    // Within the expected quantity it goes through.
+    const ok = await call(receiving.updateReceiptLine, { params, body: { ...body, receivedQty: 5 } });
+    expect(ok.status).toBe(200);
+    expect((await stock(product.codeId)).sellable).toBe(5);
   });
 
   test("only one open receipt per order, and the existing one is reported", async () => {
@@ -338,6 +373,32 @@ describe("receiving workflow + scan verification", () => {
       body: { orderId, warehouseId },
     });
     expect(unassigned.status).toBe(403);
+  });
+});
+
+describe("warehouse manager scoping", () => {
+  const { hasWarehouseAccess, getAccessibleWarehouseIds } = require("../libs/warehouseAccess");
+  const unassignedManager = { userId: 501, accountId: TENANT, role: "manager", jobFunctions: [] };
+  const assignedManager = { userId: 502, accountId: TENANT, role: "manager", jobFunctions: [] };
+
+  test("a manager assigned to a warehouse only reaches that warehouse; an unassigned manager keeps full access", async () => {
+    const own = await query(
+      "INSERT INTO warehouses (user_id, name, code, manager_user_id) VALUES (?, 'Managed WH', 'WFMGR', ?)",
+      [TENANT, assignedManager.userId],
+    );
+
+    expect(await hasWarehouseAccess(assignedManager, own.insertId)).toBe(true);
+    expect(await hasWarehouseAccess(assignedManager, warehouseId)).toBe(false);
+    expect(await getAccessibleWarehouseIds(assignedManager)).toEqual([own.insertId]);
+
+    expect(await hasWarehouseAccess(unassignedManager, warehouseId)).toBe(true);
+    expect(await hasWarehouseAccess(unassignedManager, own.insertId)).toBe(true);
+
+    // The scoped manager cannot open a receipt in the other warehouse.
+    const product = await makeProduct("Scoped Widget");
+    const orderId = await makeOrder(product.codeId, 3);
+    const blocked = await call(receiving.createReceipt, { user: assignedManager, body: { orderId, warehouseId } });
+    expect(blocked.status).toBe(403);
   });
 });
 

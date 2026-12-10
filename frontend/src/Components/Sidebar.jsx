@@ -142,6 +142,7 @@ const NavItem = ({ to, icon: Icon, label, sidebarOpen, end }) => (
   <NavLink
     to={to}
     end={end}
+    state={{ fresh: Date.now() }}
     title={sidebarOpen ? undefined : label}
     aria-label={label}
     className={({ isActive }) => navItemClass(isActive)}
@@ -176,6 +177,7 @@ const NavGroup = ({ group, sidebarOpen, open, onToggle, location }) => {
     return (
       <Link
         to={kidTarget(group.kids[0])}
+        state={{ fresh: Date.now() }}
         title={group.label}
         aria-label={group.label}
         aria-current={hasActive ? "page" : undefined}
@@ -211,6 +213,7 @@ const NavGroup = ({ group, sidebarOpen, open, onToggle, location }) => {
             <div key={`${kid.to}${kid.search || ""}`} className="erp-sw">
               <Link
                 to={kidTarget(kid)}
+                state={{ fresh: Date.now() }}
                 aria-current={isKidActive(kid, location) ? "page" : undefined}
                 className="erp-sub-item"
               >

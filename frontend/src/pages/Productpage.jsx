@@ -1053,7 +1053,7 @@ function Productpage({ readOnly = false }) {
     const escapeCell = (value) => '"' + String(value ?? "").replace(/"/g, '""') + '"';
     const header = ["Code", "Product", "Category", "Stock", "Purchase", "Trade", "Sale"];
     const lines = sortedRows.map((row) => [
-      row.code?.code || "",
+      row.code?.code || row.product?.name || "",
       row.product?.name || "",
       row.product?.Category?.name || "",
       getRowQuantity(row),
@@ -1236,7 +1236,7 @@ function Productpage({ readOnly = false }) {
                     className={`${PRODUCT_GRID} cursor-pointer items-center border-t border-souq-divider py-3 text-[13.5px] text-souq-ink hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink`}
                   >
                     <span className="block h-5 w-5 rounded-md border-[1.5px] border-[#D5DAE0] bg-white" aria-hidden="true" />
-                    <span>{code ? <span className="souq-code">{code.code}</span> : <span className="text-souq-muted">—</span>}</span>
+                    <span className="min-w-0">{code ? <span className="souq-code">{code.code}</span> : <span className="souq-code max-w-full truncate" title="No code assigned - showing the product name">{product.name}</span>}</span>
                     <span className="min-w-0">
                       <span className="block font-semibold leading-[18px]">{name}</span>
                       <span className="block truncate text-[12.5px] text-souq-muted">
@@ -1273,9 +1273,11 @@ function Productpage({ readOnly = false }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
           <span className="text-[12.5px] text-souq-muted">
-            {pagination.totalItems > 0
-              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} products`
-              : "No products yet"}
+            {sortedRows.length > 0
+              ? `Showing ${sortedRows.length} rows`
+              : pagination.totalItems > 0
+                ? "Nothing matches these filters"
+                : "No products yet"}
           </span>
           <TablePagination
             currentPage={pagination.page}
@@ -1536,6 +1538,7 @@ function Productpage({ readOnly = false }) {
             </section>
           )}
 
+          {/* Opening stock section - hidden for now (re-enable by uncommenting)
           {!selectedProduct && !variantsOn && (
             <section className="souq-card">
               <div className="-mx-[22px] -mt-0.5 mb-[18px] border-b border-souq-divider px-[22px] pb-3.5">
@@ -1559,6 +1562,7 @@ function Productpage({ readOnly = false }) {
               </div>
             </section>
           )}
+          */}
 
           <div className="souq-card flex flex-wrap items-center justify-end gap-3 !px-[22px] !py-3.5">
             <button type="button" onClick={closeForm} className="min-h-[48px] rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">

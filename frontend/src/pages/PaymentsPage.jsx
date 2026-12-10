@@ -6,7 +6,7 @@ import NoData from "../Components/NoData";
 import DrawerPanel from "../Components/DrawerPanel";
 import KpiCard from "../Components/KpiCard";
 import useKeyboardDropdown from "../hooks/useKeyboardDropdown";
-import { formatDateLabel, sortByDateValue } from "../lib/dateFormat";
+import { formatDateLabel, getLocalDateInputValue, sortByDateValue } from "../lib/dateFormat";
 import { uppercasePayload } from "../lib/uppercasePayload";
 import {
   validateDateInput,
@@ -30,12 +30,6 @@ const methodLabel = (value) => METHOD_LABELS[String(value || "").toLowerCase()] 
 const isPurchaseInvoice = (inv) => String(inv?.invoiceType || "").toLowerCase().includes("purchase");
 const invoiceParty = (inv) => (isPurchaseInvoice(inv) ? inv?.vendor?.name : inv?.customerId?.name || inv?.customer?.name) || "—";
 const monthStart = (offset = 0) => new Date(new Date().getFullYear(), new Date().getMonth() + offset, 1).getTime();
-
-const getLocalDateInputValue = (date = new Date()) => {
-  const offsetMinutes = date.getTimezoneOffset();
-  const localDate = new Date(date.getTime() - offsetMinutes * 60 * 1000);
-  return localDate.toISOString().slice(0, 10);
-};
 
 const normalizeString = (value) =>
   String(value || "")
@@ -720,9 +714,11 @@ function PaymentsPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
               <span className="text-[12.5px] text-souq-muted">
-                {pagination.totalItems > 0
-                  ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} payments`
-                  : "No payments yet"}
+                {typedPayments.length > 0
+                  ? `Showing ${typedPayments.length} payments`
+                  : pagination.totalItems > 0
+                    ? "Nothing matches these filters"
+                    : "No payments yet"}
               </span>
               <TablePagination currentPage={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={setCurrentPage} />
             </div>

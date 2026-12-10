@@ -32,6 +32,7 @@ const ReceivingTasksPage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { warehouses } = useSelector((state) => state.warehouse);
+  const { user } = useSelector((state) => state.auth);
   const { receipts, isLoadingReceipts } = useSelector((state) => state.receiving);
   const { getorder } = useSelector((state) => state.order);
 
@@ -50,10 +51,12 @@ const ReceivingTasksPage = () => {
 
   useEffect(() => {
     if (!selectedWarehouseId && warehouses.length) {
-      const defaultWarehouse = warehouses.find((w) => w.is_default) || warehouses[0];
+      // The warehouse this person manages comes first, then the default one.
+      const managed = warehouses.find((w) => user?.id && Number(w.manager_user_id) === Number(user.id));
+      const defaultWarehouse = managed || warehouses.find((w) => w.is_default) || warehouses[0];
       setSelectedWarehouseId(String(defaultWarehouse.id));
     }
-  }, [warehouses, selectedWarehouseId]);
+  }, [warehouses, selectedWarehouseId, user?.id]);
 
   const eligibleOrders = useMemo(
     () => (getorder || []).filter((order) => OPEN_ORDER_STATUSES.includes(order.status)),

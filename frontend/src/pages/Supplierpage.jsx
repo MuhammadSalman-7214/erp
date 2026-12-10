@@ -562,9 +562,11 @@ function Supplierpage({ readOnly = false }) {
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
           <span className="text-[12.5px] text-souq-muted">
-            {pagination.totalItems > 0
-              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} vendors`
-              : "No vendors yet"}
+            {visibleSuppliers.length > 0
+              ? `Showing ${visibleSuppliers.length} vendors`
+              : pagination.totalItems > 0
+                ? "Nothing matches these filters"
+                : "No vendors yet"}
           </span>
           <TablePagination currentPage={pagination.page} totalPages={pagination.totalPages} totalItems={pagination.totalItems} pageSize={pagination.pageSize} onPageChange={setCurrentPage} />
         </div>

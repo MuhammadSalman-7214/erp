@@ -12,6 +12,7 @@ import {
 } from "../lib/formValidation";
 import { Button, Inputfield, SelectDropdown, Textarea } from "../UI";
 import InvoiceItemsSection from "../Components/InvoiceItemsSection";
+import { getLocalDateInputValue } from "../lib/dateFormat";
 
 function CreateInvoicePage() {
   const navigate = useNavigate();
@@ -23,7 +24,7 @@ function CreateInvoicePage() {
   const [items, setItems] = useState([]);
   const [taxRate, setTaxRate] = useState(0);
   const [discount, setDiscount] = useState(0);
-  const [dueDate, setDueDate] = useState("");
+  const [dueDate, setDueDate] = useState(() => getLocalDateInputValue());
   const [paymentMethod, setPaymentMethod] = useState("");
   const [notes, setNotes] = useState("");
   const [subTotal, setSubTotal] = useState(0);

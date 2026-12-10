@@ -9,7 +9,7 @@ import DrawerPanel from "../Components/DrawerPanel";
 import KpiCard from "../Components/KpiCard";
 import RowActionsMenu from "../Components/RowActionsMenu";
 import { fetchWarehouses } from "../features/warehouseSlice";
-import { fetchFulfillments, createFulfillment } from "../features/fulfillmentSlice";
+import { fetchFulfillments, createFulfillment, fetchSaleSources } from "../features/fulfillmentSlice";
 import { gettingallSales } from "../features/salesSlice";
 import { formatDateLabel } from "../lib/dateFormat";
 
@@ -43,6 +43,10 @@ const FulfillmentTasksPage = () => {
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [selectedSaleId, setSelectedSaleId] = useState("");
   const [isStarting, setIsStarting] = useState(false);
+  // Warehouses that hold the chosen sale's items (null = not checked yet).
+  const [sources, setSources] = useState(null);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [sourcesError, setSourcesError] = useState("");
   const [startOpen, setStartOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -57,12 +61,36 @@ const FulfillmentTasksPage = () => {
     dispatch(gettingallSales({ pageSize: 100 }));
   }, [dispatch]);
 
+  // When a sale is chosen, look up which warehouses actually hold its items
+  // and pre-select the best one (the default warehouse wins a tie).
   useEffect(() => {
-    if (!selectedWarehouseId && warehouses.length) {
-      const defaultWarehouse = warehouses.find((w) => w.is_default) || warehouses[0];
-      setSelectedWarehouseId(String(defaultWarehouse.id));
+    setSelectedWarehouseId("");
+    setSourcesError("");
+    if (!selectedSaleId) {
+      setSources(null);
+      return undefined;
     }
-  }, [warehouses, selectedWarehouseId]);
+    let cancelled = false;
+    setSourcesLoading(true);
+    dispatch(fetchSaleSources(selectedSaleId)).then((result) => {
+      if (cancelled) return;
+      setSourcesLoading(false);
+      if (fetchSaleSources.fulfilled.match(result)) {
+        const list = result.payload;
+        setSources(list);
+        const best = list.find((source) => source.complete);
+        if (best) setSelectedWarehouseId(String(best.id));
+      } else {
+        setSources([]);
+        setSourcesError(result.payload || "Could not check stock for this sale");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch, selectedSaleId]);
+
+  const completeSources = (sources || []).filter((source) => source.complete);
 
   // Line items for the detail drawer.
   useEffect(() => {
@@ -365,17 +393,39 @@ const FulfillmentTasksPage = () => {
             </div>
             <div>
               <label htmlFor="ful-wh" className="mb-1.5 block text-[13px] font-medium text-souq-ink">Send from <span className="text-[#EE4445]">*</span></label>
-              <select id="ful-wh" className={FIELD} value={selectedWarehouseId} onChange={(e) => setSelectedWarehouseId(e.target.value)}>
-                {warehouses.map((w) => (
+              <select
+                id="ful-wh"
+                className={FIELD}
+                value={selectedWarehouseId}
+                onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                disabled={!selectedSaleId || sourcesLoading || !completeSources.length}
+              >
+                {!selectedSaleId && <option value="">Choose a sale first</option>}
+                {selectedSaleId && sourcesLoading && <option value="">Checking stock…</option>}
+                {selectedSaleId && !sourcesLoading && !completeSources.length && <option value="">No warehouse has all items</option>}
+                {completeSources.map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
-              <p className="mt-1.5 text-[12px] text-souq-muted">The warehouse the stock will be taken from</p>
+              {!selectedSaleId && <p className="mt-1.5 text-[12px] text-souq-muted">Only warehouses that hold this sale's items are offered</p>}
+              {selectedSaleId && !sourcesLoading && completeSources.length > 0 && (
+                <p className="mt-1.5 text-[12px] text-souq-muted">
+                  {completeSources.length === 1 ? "Only this warehouse has all the items in stock" : `${completeSources.length} warehouses have all the items in stock`}
+                </p>
+              )}
+              {selectedSaleId && !sourcesLoading && sources && !completeSources.length && (
+                <div className="mt-2 rounded-xl border border-[#F0D58A] bg-[#FBF1D9] p-3 text-[12.5px] text-[#8A5A00]" role="alert">
+                  {sourcesError ||
+                    (sources.length
+                      ? `No single warehouse has enough of every item. Partly in stock: ${sources.map((source) => source.name).join(", ")}. Move stock with a transfer or receive more, then try again.`
+                      : "None of the items on this sale are in stock in any warehouse.")}
+                </div>
+              )}
             </div>
           </div>
           <div className="flex gap-3 border-t border-souq-divider px-6 py-4">
             <button type="button" onClick={() => setStartOpen(false)} className="min-h-[48px] flex-1 rounded-xl border border-souq-line bg-white px-[18px] text-sm font-semibold text-souq-ink hover:bg-souq-control">Cancel</button>
-            <Button type="submit" size="lg" loading={isStarting} disabled={!eligibleSales.length} className="flex-1">Continue</Button>
+            <Button type="submit" size="lg" loading={isStarting} disabled={!eligibleSales.length || !selectedWarehouseId} className="flex-1">Continue</Button>
           </div>
         </form>
       </DrawerPanel>

@@ -250,9 +250,11 @@ function Categorypage() {
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
             <span className="text-[12.5px] text-souq-muted">
-              {pagination.totalItems > 0
-                ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} categories`
-                : "No categories yet"}
+              {sortedCategory.length > 0
+                ? `Showing ${sortedCategory.length} categories`
+                : pagination.totalItems > 0
+                  ? "Nothing matches these filters"
+                  : "No categories yet"}
             </span>
             <TablePagination
               currentPage={pagination.page}

@@ -71,3 +71,9 @@ export const sortByDateValue = (items = [], accessor, direction = "asc") => {
     return 0;
   });
 };
+
+// Today's date as YYYY-MM-DD in the user's local time zone (for <input type="date">).
+export const getLocalDateInputValue = (date = new Date()) => {
+  const offsetMinutes = date.getTimezoneOffset();
+  return new Date(date.getTime() - offsetMinutes * 60 * 1000).toISOString().slice(0, 10);
+};

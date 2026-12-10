@@ -53,6 +53,20 @@ export const createFulfillment = createAsyncThunk(
   },
 );
 
+export const fetchSaleSources = createAsyncThunk(
+  "fulfillment/fetchSaleSources",
+  async (saleId, { rejectWithValue }) => {
+    try {
+      const response = await axiosInstance.get(`fulfillment/sources/${saleId}`);
+      return response.data.sources || [];
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || "Could not check stock for this sale",
+      );
+    }
+  },
+);
+
 export const confirmPickLine = createAsyncThunk(
   "fulfillment/confirmPickLine",
   async ({ fulfillmentId, lineId, scannedCode }, { rejectWithValue }) => {

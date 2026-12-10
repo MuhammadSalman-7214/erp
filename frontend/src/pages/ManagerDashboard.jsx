@@ -1,6 +1,6 @@
 import React from "react";
 import Sidebar from "../Components/Sidebar";
-import { Outlet } from "react-router-dom";
+import FreshOutlet from "../Components/FreshOutlet";
 import TopNavbar from "../Components/TopNavbar";
 import { useSelector } from "react-redux";
 
@@ -25,7 +25,7 @@ function ManagerDashboard() {
         </div>
 
         <main className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain pt-[104px]">
-          <Outlet />
+          <FreshOutlet />
         </main>
       </div>
     </div>

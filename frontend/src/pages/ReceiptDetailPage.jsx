@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { AlertTriangle, ArrowLeft, Camera, Check } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Camera, Check, Download } from "lucide-react";
+import { downloadGoodsReceiptPdf } from "../lib/goodsReceiptPdf";
+import { useCompanyBranding } from "../hooks/useCompanyBranding";
 import Button from "../UI/Button";
 import BarcodeScannerModal from "../Components/BarcodeScannerModal";
 import { fetchLocations } from "../features/warehouseSlice";
@@ -36,6 +38,7 @@ const ReceiptDetailPage = () => {
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const companyBranding = useCompanyBranding();
   const { activeReceipt, activeLines, isLoadingReceipt, isSubmittingLine, isCompleting } =
     useSelector((state) => state.receiving);
   const { locations } = useSelector((state) => state.warehouse);
@@ -44,11 +47,28 @@ const ReceiptDetailPage = () => {
   const [form, setForm] = useState(emptyForm);
   const [scannerOpenFor, setScannerOpenFor] = useState(null); // "product" | "location"
   const [scanMismatch, setScanMismatch] = useState("");
-  const [pendingOverReceipt, setPendingOverReceipt] = useState(null);
   // Code that was scanned/typed and matched the open line. Sent to the server,
   // which re-verifies it; the Confirm button stays disabled until it's set.
   const [verifiedCode, setVerifiedCode] = useState("");
   const [typedCode, setTypedCode] = useState("");
+  // Barcode already verified for this receipt, by product code id. An item is
+  // only scanned once: the remainder of a split line (accepted, then damaged,
+  // etc.) reuses it. The server still re-checks the code on every request.
+  const verifiedStorageKey = `rcv-verified-${id}`;
+  const [verifiedByCode, setVerifiedByCode] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(`rcv-verified-${id}`) || "{}") || {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(verifiedStorageKey, JSON.stringify(verifiedByCode));
+    } catch {
+      /* storage unavailable: verification just won't survive a reload */
+    }
+  }, [verifiedByCode, verifiedStorageKey]);
   // Set when the server refuses to complete because lines are unprocessed.
   const [pendingPartial, setPendingPartial] = useState(null);
 
@@ -77,9 +97,31 @@ const ReceiptDetailPage = () => {
     setProcessingLineId(line.id);
     setForm({ ...emptyForm, receivedQty: String(line.expected_qty) });
     setScanMismatch("");
-    setPendingOverReceipt(null);
-    setVerifiedCode("");
-    setTypedCode("");
+    const known = verifiedByCode[String(line.product_code_id)] || "";
+    setVerifiedCode(known);
+    setTypedCode(known);
+  };
+
+  // The form is always open on the first item that still needs recording, so
+  // there is no extra click to start. After a confirm the line is processed
+  // (or split), and the form moves on to what is left.
+  useEffect(() => {
+    if (isCompleted || !pendingLines.length) return;
+    if (pendingLines.some((l) => l.id === processingLineId)) return;
+    openLine(pendingLines[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingLines, processingLineId, isCompleted]);
+
+  // How much of this item (all its rows on the receipt) is recorded so far.
+  const progressFor = (line) => {
+    const rows = activeLines.filter((l) =>
+      line.order_item_id ? l.order_item_id === line.order_item_id : l.product_code_id === line.product_code_id,
+    );
+    const total = rows.reduce((sum, l) => sum + Number(l.expected_qty || 0), 0);
+    const left = rows
+      .filter((l) => l.condition_status === "PENDING")
+      .reduce((sum, l) => sum + Number(l.expected_qty || 0), 0);
+    return { total, left, recorded: Math.round((total - left) * 100) / 100 };
   };
 
   const submitLine = async (extra = {}) => {
@@ -89,6 +131,10 @@ const ReceiptDetailPage = () => {
     const qty = Number(form.receivedQty);
     if (!Number.isFinite(qty) || qty <= 0) {
       toast.error("Enter a valid received quantity");
+      return;
+    }
+    if (qty > Number(line.expected_qty)) {
+      toast.error(`Only ${Number(line.expected_qty)} left to receive on this item. You entered ${qty}.`);
       return;
     }
     if (!verifiedCode) {
@@ -116,16 +162,9 @@ const ReceiptDetailPage = () => {
 
     if (updateReceiptLine.fulfilled.match(result)) {
       toast.success(`${line.productName} marked ${form.condition.toLowerCase()}`);
-      setProcessingLineId(null);
-      setPendingOverReceipt(null);
       setVerifiedCode("");
     } else {
-      const payload = result.payload;
-      if (payload?.overReceived) {
-        setPendingOverReceipt({ qty, expectedQty: payload.expectedQty });
-      } else {
-        toast.error(payload?.message || "Could not update this line");
-      }
+      toast.error(result.payload?.message || "Could not update this line");
     }
   };
 
@@ -137,6 +176,7 @@ const ReceiptDetailPage = () => {
     if (String(code).trim().toUpperCase() === String(line.productCodeValue).toUpperCase()) {
       setScanMismatch("");
       setVerifiedCode(String(code).trim());
+      setVerifiedByCode((prev) => ({ ...prev, [String(line.product_code_id)]: String(code).trim() }));
       toast.success("Barcode matches this line");
     } else {
       setVerifiedCode("");
@@ -166,7 +206,13 @@ const ReceiptDetailPage = () => {
     const result = await dispatch(completeReceipt({ id, allowPartial }));
     if (completeReceipt.fulfilled.match(result)) {
       setPendingPartial(null);
-      toast.success("Goods receipt completed");
+      toast.success("Goods receipt completed - bill downloaded");
+      // The completed receipt (with its final line statuses) is the bill.
+      downloadGoodsReceiptPdf({
+        receipt: result.payload.receipt,
+        lines: result.payload.lines || [],
+        company: companyBranding,
+      });
     } else if (result.payload?.pendingLines) {
       // Don't silently drop unprocessed lines — ask the operator.
       setPendingPartial({ count: result.payload.pendingLines });
@@ -203,13 +249,22 @@ const ReceiptDetailPage = () => {
           <p className="text-[13px] text-souq-muted">Order PO-{activeReceipt.order_id}</p>
         </div>
         <span className={`souq-pill ${receiptPill.cls}`}>{receiptPill.label}</span>
+        {isCompleted && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => downloadGoodsReceiptPdf({ receipt: activeReceipt, lines: activeLines, company: companyBranding })}
+          >
+            <Download size={16} aria-hidden="true" /> Download bill
+          </Button>
+        )}
       </header>
 
       {pendingLines.length > 0 && (
         <section className="souq-card" aria-label="Items to process">
           <div className="-mx-[22px] -mt-0.5 mb-[6px] border-b border-souq-divider px-[22px] pb-3.5">
             <h2 className="text-base font-semibold leading-[22px]">Items</h2>
-            <p className="mt-[3px] text-[12.5px] text-souq-muted">Open an item, scan its barcode, then confirm what arrived</p>
+            <p className="mt-[3px] text-[12.5px] text-souq-muted">Scan the barcode once, then record each condition. The form stays open until the whole quantity is recorded</p>
           </div>
           <ul>
             {pendingLines.map((line) => {
@@ -220,14 +275,27 @@ const ReceiptDetailPage = () => {
                     type="button"
                     aria-expanded={open}
                     className="-mx-[22px] flex min-h-[64px] w-[calc(100%+44px)] items-center justify-between gap-3 px-[22px] py-3 text-left hover:bg-souq-hover focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-souq-blue-ink"
-                    onClick={() => (open ? setProcessingLineId(null) : openLine(line))}
+                    onClick={() => { if (!open) openLine(line); }}
                   >
                     <span className="min-w-0">
                       <span className="souq-code">{line.productCodeValue}</span>
                       <span className="mt-1 block text-[14px] font-semibold text-souq-ink">{line.productName}</span>
                     </span>
                     <span className="flex items-center gap-3">
-                      <span className="text-[12.5px] text-souq-muted">Expected <b className="font-semibold text-souq-ink">{line.expected_qty}</b></span>
+                      {(() => {
+                        const p = progressFor(line);
+                        return (
+                          <span className="text-[12.5px] text-souq-muted">
+                            {p.recorded > 0 ? (
+                              <>Recorded <b className="font-semibold text-souq-ink">{p.recorded}</b> of {p.total} · </>
+                            ) : (
+                              <>Expected </>
+                            )}
+                            <b className="font-semibold text-souq-ink">{p.recorded > 0 ? p.left : line.expected_qty}</b>
+                            {p.recorded > 0 ? " left" : ""}
+                          </span>
+                        );
+                      })()}
                       <span className="souq-pill souq-pill-gray">Pending</span>
                     </span>
                   </button>
@@ -237,6 +305,9 @@ const ReceiptDetailPage = () => {
                       <div>
                         <label htmlFor="rcv-qty" className={RCV_LABEL}>Received quantity</label>
                         <input id="rcv-qty" type="number" min="0" className={RCV_FIELD} value={form.receivedQty} onChange={(e) => setForm((f) => ({ ...f, receivedQty: e.target.value }))} />
+                        <p className="mt-1.5 text-[12px] text-souq-muted">
+                          Got a mix? Enter only the quantity for this condition. The rest stays pending so you can record it as accepted, damaged, rejected or quarantine. Nothing is final until you complete the receipt.
+                        </p>
                       </div>
 
                       <div>
@@ -326,19 +397,9 @@ const ReceiptDetailPage = () => {
                         </div>
                       )}
 
-                      {pendingOverReceipt ? (
-                        <div className="space-y-2 rounded-xl border border-[#F0D58A] bg-[#FBF1D9] p-3 text-sm text-[#8A5A00]" role="alert">
-                          <p>{pendingOverReceipt.qty} exceeds the expected {pendingOverReceipt.expectedQty}. Confirm this is correct?</p>
-                          <div className="flex gap-2">
-                            <Button size="sm" onClick={() => submitLine({ confirmOverReceipt: true })} loading={isSubmittingLine}>Yes, confirm</Button>
-                            <Button size="sm" variant="outline" onClick={() => setPendingOverReceipt(null)}>Cancel</Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <Button className="w-full" size="lg" onClick={() => submitLine()} loading={isSubmittingLine} disabled={!verifiedCode}>
+                      <Button className="w-full" size="lg" onClick={() => submitLine()} loading={isSubmittingLine} disabled={!verifiedCode}>
                           <Check size={18} aria-hidden="true" /> Confirm
                         </Button>
-                      )}
                     </div>
                   )}
                 </li>

@@ -10,10 +10,10 @@ const {
 const {
   hasWarehouseAccess,
   getAccessibleWarehouseIds,
+  isWarehouseScoped,
 } = require("../libs/warehouseAccess");
 const { verifyScannedProductCode } = require("../libs/scanVerification");
 
-const FULL_ACCESS_ROLES = ["admin", "super_admin", "manager"];
 const TERMINAL_FULFILLMENT_STATUSES = ["DISPATCHED", "CANCELLED"];
 
 const getHydratedLines = async (accountId, fulfillmentId) =>
@@ -54,6 +54,81 @@ const releaseLines = async (accountId, warehouseId, lines) => {
         releaseError.message,
       );
     }
+  }
+};
+
+// Which warehouses can supply a sale? For each warehouse the caller may use,
+// sums AVAILABLE stock for every item on the sale. A warehouse is "complete"
+// when it holds the full quantity of every line, so the UI can offer only
+// those and pre-select one instead of letting the operator guess.
+module.exports.getSaleSources = async (req, res) => {
+  try {
+    const accountId = req.user.accountId;
+    const { saleId } = req.params;
+
+    const saleRows = await query(
+      "SELECT id FROM sales WHERE id = ? AND user_id = ? LIMIT 1",
+      [saleId, accountId],
+    );
+    if (!saleRows.length) {
+      return res.status(404).json({ message: "Sale not found" });
+    }
+
+    const saleItems = await query(
+      "SELECT productCode, SUM(quantity) AS needed FROM sale_items WHERE sale_id = ? AND user_id = ? GROUP BY productCode",
+      [saleId, accountId],
+    );
+
+    let warehouseSql =
+      "SELECT id, name, is_default FROM warehouses WHERE user_id = ? AND is_active = 1";
+    const warehouseParams = [accountId];
+    if (await isWarehouseScoped(req.user)) {
+      const accessibleIds = await getAccessibleWarehouseIds(req.user);
+      if (!accessibleIds.length) {
+        return res.status(200).json({ success: true, sources: [] });
+      }
+      warehouseSql += ` AND id IN (${accessibleIds.map(() => "?").join(", ")})`;
+      warehouseParams.push(...accessibleIds);
+    }
+    const warehouses = await query(warehouseSql, warehouseParams);
+
+    const codeIds = saleItems.map((item) => item.productCode);
+    const stockRows = codeIds.length
+      ? await query(
+          `SELECT warehouse_id, product_code_id, SUM(quantity) AS available
+           FROM inventory_batches
+           WHERE user_id = ? AND status = 'AVAILABLE' AND quantity > 0
+             AND product_code_id IN (${codeIds.map(() => "?").join(", ")})
+           GROUP BY warehouse_id, product_code_id`,
+          [accountId, ...codeIds],
+        )
+      : [];
+    const stockMap = new Map(
+      stockRows.map((row) => [`${row.warehouse_id}:${row.product_code_id}`, Number(row.available)]),
+    );
+
+    const sources = warehouses
+      .map((warehouse) => {
+        const lines = saleItems.map((item) => ({
+          productCodeId: item.productCode,
+          needed: Number(item.needed),
+          available: stockMap.get(`${warehouse.id}:${item.productCode}`) || 0,
+        }));
+        return {
+          id: warehouse.id,
+          name: warehouse.name,
+          is_default: warehouse.is_default,
+          complete: lines.length > 0 && lines.every((line) => line.available >= line.needed),
+          hasAny: lines.some((line) => line.available > 0),
+          lines,
+        };
+      })
+      .filter((source) => source.hasAny)
+      .sort((a, b) => Number(b.complete) - Number(a.complete) || Number(b.is_default) - Number(a.is_default));
+
+    res.status(200).json({ success: true, sources });
+  } catch (error) {
+    res.status(500).json({ message: "Error checking stock sources", error: error.message });
   }
 };
 
@@ -199,7 +274,7 @@ module.exports.getFulfillments = async (req, res) => {
       params.push(warehouseId);
     }
 
-    if (!FULL_ACCESS_ROLES.includes(req.user.role)) {
+    if (await isWarehouseScoped(req.user)) {
       const accessibleIds = await getAccessibleWarehouseIds(req.user);
       if (!accessibleIds.length) {
         return res.status(200).json({ success: true, fulfillments: [] });

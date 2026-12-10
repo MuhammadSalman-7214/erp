@@ -1,7 +1,7 @@
 const query = require("../libs/dbQuery.js");
 const logActivity = require("../libs/logger");
 const { receiveStock, adjustStock } = require("../services/inventoryEngine");
-const { hasWarehouseAccess } = require("../libs/warehouseAccess");
+const { hasWarehouseAccess, getAccessibleWarehouseIds, isWarehouseScoped } = require("../libs/warehouseAccess");
 
 // Warehouse-to-warehouse transfers, in two steps:
 //   send     -> stock leaves the source (FEFO) and is held "in transit"
@@ -116,6 +116,16 @@ module.exports.createTransfer = async (req, res) => {
 module.exports.getTransfers = async (req, res) => {
   try {
     const accountId = req.user.accountId;
+    // Scoped users (staff, assigned managers) only see transfers that touch a warehouse they work in.
+    let scopeSql = "";
+    const scopeParams = [];
+    if (await isWarehouseScoped(req.user)) {
+      const ids = await getAccessibleWarehouseIds(req.user);
+      if (!ids.length) return res.status(200).json({ success: true, transfers: [] });
+      const marks = ids.map(() => "?").join(", ");
+      scopeSql = ` AND (t.from_warehouse_id IN (${marks}) OR t.to_warehouse_id IN (${marks}))`;
+      scopeParams.push(...ids, ...ids);
+    }
     const rows = await query(
       `SELECT t.*, fw.name AS from_name, tw.name AS to_name,
               (SELECT COUNT(*) FROM stock_transfer_lines l WHERE l.transfer_id = t.id) AS lineCount,
@@ -123,8 +133,8 @@ module.exports.getTransfers = async (req, res) => {
        FROM stock_transfers t
        LEFT JOIN warehouses fw ON fw.id = t.from_warehouse_id
        LEFT JOIN warehouses tw ON tw.id = t.to_warehouse_id
-       WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 200`,
-      [accountId],
+       WHERE t.user_id = ?${scopeSql} ORDER BY t.id DESC LIMIT 200`,
+      [accountId, ...scopeParams],
     );
     res.status(200).json({ success: true, transfers: rows });
   } catch (error) {

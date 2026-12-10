@@ -1,15 +1,16 @@
 const query = require("../libs/dbQuery.js");
+const { withTransaction } = require("../libs/transaction.js");
 const logActivity = require("../libs/logger");
 const { getNextInvoiceNumber } = require("../libs/invoiceNumber");
 const { receiveStock } = require("../services/inventoryEngine");
 const {
   hasWarehouseAccess,
   getAccessibleWarehouseIds,
+  isWarehouseScoped,
 } = require("../libs/warehouseAccess");
 const { canDecideReceivingCondition } = require("../middleware/Authmiddleware");
 const { verifyScannedProductCode } = require("../libs/scanVerification");
 
-const FULL_ACCESS_ROLES = ["admin", "super_admin", "manager"];
 const CONDITION_STATUSES = ["ACCEPTED", "DAMAGED", "REJECTED", "QUARANTINE"];
 // Set on lines left unprocessed when a receipt is closed as a short shipment.
 // Deliberately NOT ACCEPTED, so it never counts toward received quantity.
@@ -199,7 +200,7 @@ module.exports.getReceipts = async (req, res) => {
       params.push(warehouseId);
     }
 
-    if (!FULL_ACCESS_ROLES.includes(req.user.role)) {
+    if (await isWarehouseScoped(req.user)) {
       const accessibleIds = await getAccessibleWarehouseIds(req.user);
       if (!accessibleIds.length) {
         return res.status(200).json({ success: true, receipts: [] });
@@ -356,10 +357,12 @@ module.exports.updateReceiptLine = async (req, res) => {
       }
     }
 
+    // You cannot record more than is still expected on this line (a line that
+    // was partly processed only has its remainder left).
     const overReceived = qty > Number(line.expected_qty);
-    if (overReceived && confirmOverReceipt !== true) {
-      return res.status(409).json({
-        message: `Received quantity (${qty}) exceeds the expected quantity (${line.expected_qty}). Resubmit with confirmOverReceipt: true to proceed.`,
+    if (overReceived) {
+      return res.status(400).json({
+        message: `Only ${Number(line.expected_qty)} left to receive on this item. You entered ${qty}.`,
         overReceived: true,
         expectedQty: Number(line.expected_qty),
       });
@@ -405,10 +408,33 @@ module.exports.updateReceiptLine = async (req, res) => {
       });
     }
 
-    await query(
-      "UPDATE goods_receipt_lines SET received_qty = ?, batch_no = ?, expiry_date = ?, condition_status = ?, location_id = ? WHERE id = ? AND user_id = ?",
-      [qty, batchNo || null, expiryDate || null, condition, locationId || null, lineId, accountId],
-    );
+    // A line can be split across conditions (e.g. 100 expected = 90 accepted
+    // + 10 damaged). Recording only part of the quantity closes just that part
+    // and leaves the remainder as a new PENDING line; nothing is final until
+    // the receipt itself is completed.
+    const remainingQty = Math.round((Number(line.expected_qty) - qty) * 100) / 100;
+    const isSplit = remainingQty > 0;
+    await withTransaction(async (txQuery) => {
+      await txQuery(
+        "UPDATE goods_receipt_lines SET expected_qty = ?, received_qty = ?, batch_no = ?, expiry_date = ?, condition_status = ?, location_id = ? WHERE id = ? AND user_id = ?",
+        [
+          isSplit ? qty : line.expected_qty,
+          qty,
+          batchNo || null,
+          expiryDate || null,
+          condition,
+          locationId || null,
+          lineId,
+          accountId,
+        ],
+      );
+      if (isSplit) {
+        await txQuery(
+          "INSERT INTO goods_receipt_lines (user_id, receipt_id, order_item_id, product_code_id, expected_qty, received_qty, condition_status) VALUES (?, ?, ?, ?, ?, 0, 'PENDING')",
+          [accountId, receiptId, line.order_item_id, line.product_code_id, remainingQty],
+        );
+      }
+    });
 
     await logActivity({
       action: "Update Goods Receipt Line",
@@ -429,6 +455,7 @@ module.exports.updateReceiptLine = async (req, res) => {
     res.status(200).json({
       success: true,
       line: updatedLine,
+      lines: updatedLines,
       overReceived,
       alreadyProcessed: engineResult.alreadyProcessed,
     });

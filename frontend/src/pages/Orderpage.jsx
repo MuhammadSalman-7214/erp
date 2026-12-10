@@ -21,7 +21,7 @@ import NoData from "../Components/NoData";
 import { gettingallSupplier } from "../features/SupplierSlice";
 import useKeyboardDropdown from "../hooks/useKeyboardDropdown";
 import { TableSkeleton } from "../Components/LoadingSkeletons";
-import { sortByDateValue } from "../lib/dateFormat";
+import { getLocalDateInputValue, sortByDateValue } from "../lib/dateFormat";
 import { validateNumberInput, validateTextInput } from "../lib/formValidation";
 import {
   Button,
@@ -72,7 +72,7 @@ function Orderpage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [shipTarget, setShipTarget] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
-  const [orderDate, setOrderDate] = useState("");
+  const [orderDate, setOrderDate] = useState(() => getLocalDateInputValue());
   const [orderNote, setOrderNote] = useState("");
   const [viewOrder, setViewOrder] = useState(null);
   const [paidNow, setPaidNow] = useState("");
@@ -601,7 +601,7 @@ function Orderpage() {
     setPaidNow("");
     setPayMethod("cash");
     setstatus("pending");
-    setOrderDate("");
+    setOrderDate(getLocalDateInputValue());
     setOrderNote("");
     setsupplier("");
     setselectedOrder(null);
@@ -1084,7 +1084,7 @@ function Orderpage() {
                         <span className="min-w-0">
                           {shown.map((item) => (
                             <span key={getId(item.productCode) || getId(item)} className="mb-1.5 block last:mb-0">
-                              <span className="mb-1 block"><span className="souq-code">{item.productCode?.code || "—"}</span></span>
+                              <span className="mb-1 block"><span className="souq-code">{item.productCode?.code || item.product?.name || "—"}</span></span>
                               <span className="block leading-[18px]">{item.product?.name || "N/A"}</span>
                             </span>
                           ))}
@@ -1143,9 +1143,11 @@ function Orderpage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
               <span className="text-[12.5px] text-souq-muted">
-                {pagination.totalItems > 0
-                  ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} orders`
-                  : "No orders yet"}
+                {sortedOrder.length > 0
+                  ? `Showing ${sortedOrder.length} orders`
+                  : pagination.totalItems > 0
+                    ? "Nothing matches these filters"
+                    : "No orders yet"}
               </span>
               <TablePagination
                 currentPage={pagination.page}

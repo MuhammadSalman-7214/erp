@@ -440,3 +440,23 @@ body {
     opacity: 0;
   }
 }
+
+/* Slim scrollbars everywhere (page, sidebar, tables, drawers, modals). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c4cad2 transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: #c4cad2;
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: #a3abb6;
+}

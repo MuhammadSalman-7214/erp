@@ -29,7 +29,7 @@ import {
   formatDateTimeLabel,
   getDateTimestamp,
 } from "../lib/dateFormat";
-import { sortByDateValue } from "../lib/dateFormat";
+import { getLocalDateInputValue, sortByDateValue } from "../lib/dateFormat";
 import { validateNumberInput, validateTextInput } from "../lib/formValidation";
 import {
   Button,
@@ -139,9 +139,9 @@ function Salespage() {
   const [carage, setCarage] = useState("");
   const warehouseOptions = useSelector((state) => state.warehouse.warehouses) || [];
   const [warehouseId, setWarehouseId] = useState("");
-  const [saleDate, setSaleDate] = useState("");
+  const [saleDate, setSaleDate] = useState(() => getLocalDateInputValue());
   const [saleNote, setSaleNote] = useState("");
-  const [paymentDate, setPaymentDate] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => getLocalDateInputValue());
   const [paymentReference, setPaymentReference] = useState("");
   // const [paymentStatus, setpaymentStatus] = useState("");
   const [Status, setStatus] = useState("");
@@ -915,9 +915,9 @@ function Salespage() {
     setReceivedAmount("");
     setCarage("");
     setWarehouseId("");
-    setSaleDate("");
+    setSaleDate(getLocalDateInputValue());
     setSaleNote("");
-    setPaymentDate("");
+    setPaymentDate(getLocalDateInputValue());
     setPaymentReference("");
     // setpaymentStatus("");
     setStatus("");
@@ -956,7 +956,7 @@ function Salespage() {
       setReceivedAmount(String(sale.paidAmount ?? 0));
       setCarage(String(sale.carage ?? 0));
       setWarehouseId(sale.warehouse_id ? String(sale.warehouse_id) : "");
-      setSaleDate(sale.saleDate ? String(sale.saleDate).slice(0, 10) : "");
+      setSaleDate(sale.saleDate ? String(sale.saleDate).slice(0, 10) : getLocalDateInputValue());
       setSaleNote(sale.notes || "");
       setStatus(sale.status || "");
     } else {
@@ -2652,9 +2652,11 @@ function Salespage() {
 
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-souq-divider px-[22px] py-2.5">
           <span className="text-[12.5px] text-souq-muted">
-            {pagination.totalItems > 0
-              ? `Showing ${(pagination.page - 1) * pagination.pageSize + 1}–${Math.min(pagination.page * pagination.pageSize, pagination.totalItems)} of ${pagination.totalItems} sales`
-              : "No sales yet"}
+            {visibleSales.length > 0
+              ? `Showing ${visibleSales.length} sales`
+              : pagination.totalItems > 0
+                ? "Nothing matches these filters"
+                : "No sales yet"}
           </span>
           <TablePagination
             currentPage={pagination.page}

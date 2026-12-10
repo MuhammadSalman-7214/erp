@@ -29,6 +29,26 @@ const ensureDefaultWarehouse = async (accountId) => {
   );
 };
 
+// Warehouses a manager is named as manager of (warehouses.manager_user_id).
+// A manager with at least one such warehouse works only inside those; a
+// manager not assigned anywhere keeps the account-wide access they had before.
+const getManagedWarehouseIds = async ({ role, accountId, userId }) => {
+  if (role !== "manager") return [];
+  const rows = await query(
+    "SELECT id FROM warehouses WHERE user_id = ? AND manager_user_id = ? AND is_active = 1",
+    [accountId, userId],
+  );
+  return rows.map((row) => row.id);
+};
+
+// True when this login must be limited to a subset of the account's
+// warehouses (staff always; a manager once assigned to a warehouse).
+const isWarehouseScoped = async (user) => {
+  if (!["admin", "super_admin", "manager"].includes(user.role)) return true;
+  if (user.role !== "manager") return false;
+  return (await getManagedWarehouseIds(user)).length > 0;
+};
+
 // Admin/manager implicitly operate every warehouse in their own tenant.
 // Staff must be explicitly assigned via `user_scope_access`
 // (scope_type='warehouse') — the generalized form of what used to be a
@@ -37,6 +57,10 @@ const ensureDefaultWarehouse = async (accountId) => {
 // a new check anywhere that calls these two functions. Either way, the
 // warehouse must belong to the caller's own tenant (accountId).
 const hasWarehouseAccess = async ({ role, accountId, userId }, warehouseId) => {
+  if (role === "manager") {
+    const managed = await getManagedWarehouseIds({ role, accountId, userId });
+    if (managed.length > 0) return managed.some((id) => Number(id) === Number(warehouseId));
+  }
   if (FULL_ACCESS_ROLES.includes(role)) {
     const rows = await query(
       "SELECT id FROM warehouses WHERE id = ? AND user_id = ? LIMIT 1",
@@ -56,6 +80,10 @@ const hasWarehouseAccess = async ({ role, accountId, userId }, warehouseId) => {
 
 // Warehouse ids this login may operate within, inside their own tenant.
 const getAccessibleWarehouseIds = async ({ role, accountId, userId }) => {
+  if (role === "manager") {
+    const managed = await getManagedWarehouseIds({ role, accountId, userId });
+    if (managed.length > 0) return managed;
+  }
   if (FULL_ACCESS_ROLES.includes(role)) {
     const rows = await query(
       "SELECT id FROM warehouses WHERE user_id = ? AND is_active = 1",
@@ -99,6 +127,7 @@ const requireWarehouseAccess = (getWarehouseId) => async (req, res, next) => {
 module.exports = {
   hasWarehouseAccess,
   getAccessibleWarehouseIds,
+  isWarehouseScoped,
   requireWarehouseAccess,
   ensureDefaultWarehouse,
 };

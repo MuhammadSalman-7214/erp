@@ -144,7 +144,10 @@ const receivingSlice = createSlice({
       .addCase(updateReceiptLine.fulfilled, (state, action) => {
         state.isSubmittingLine = false;
         const updated = action.payload.line;
-        if (updated) {
+        if (Array.isArray(action.payload.lines)) {
+          // The line may have been split, leaving a new pending remainder.
+          state.activeLines = action.payload.lines;
+        } else if (updated) {
           state.activeLines = state.activeLines.map((line) =>
             line.id === updated.id ? updated : line,
           );

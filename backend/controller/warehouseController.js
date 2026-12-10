@@ -1,9 +1,6 @@
 const query = require("../libs/dbQuery.js");
 const logActivity = require("../libs/logger");
-const { getAccessibleWarehouseIds } = require("../libs/warehouseAccess");
-
-const isFullAccessRole = (role) =>
-  ["admin", "super_admin", "manager"].includes(role);
+const { getAccessibleWarehouseIds, isWarehouseScoped } = require("../libs/warehouseAccess");
 
 const cleanText = (value, max) => String(value || "").trim().slice(0, max) || null;
 
@@ -68,7 +65,7 @@ module.exports.getWarehouses = async (req, res) => {
       [accountId],
     );
 
-    if (!isFullAccessRole(req.user.role)) {
+    if (await isWarehouseScoped(req.user)) {
       const accessibleIds = new Set(
         await getAccessibleWarehouseIds(req.user),
       );
@@ -165,7 +162,7 @@ module.exports.getWarehouseSummary = async (req, res) => {
        WHERE w.user_id = ?`,
       [accountId],
     );
-    if (!isFullAccessRole(req.user.role)) {
+    if (await isWarehouseScoped(req.user)) {
       const accessible = new Set(await getAccessibleWarehouseIds(req.user));
       warehouses = warehouses.filter((w) => accessible.has(w.id));
     }
